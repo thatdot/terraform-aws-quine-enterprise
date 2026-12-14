@@ -96,6 +96,13 @@ resource "aws_lb_listener" "https" {
   ssl_policy        = var.ssl_policy
   certificate_arn   = local.certificate_arn
 
+  lifecycle {
+    precondition {
+      condition     = local.create_certificate || var.certificate_arn != null
+      error_message = "create_certificate is false, so HTTPS needs your own certificate: set certificate_arn, or set enable_https = false to serve plain HTTP."
+    }
+  }
+
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.main.arn

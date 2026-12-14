@@ -129,11 +129,12 @@ module "quine_enterprise" {
 
   # HTTPS configuration (on by default)
   # The module issues a certificate for domain_name unless certificate_arn is set
-  enable_https    = var.enable_https
-  domain_name     = var.domain_name
-  hosted_zone_id  = var.hosted_zone_id
-  certificate_arn = var.certificate_arn
-  ssl_policy      = var.ssl_policy
+  create_certificate = var.certificate_arn == null
+  enable_https       = var.enable_https
+  domain_name        = var.domain_name
+  hosted_zone_id     = var.hosted_zone_id
+  certificate_arn    = var.certificate_arn
+  ssl_policy         = var.ssl_policy
 
   # Logging
   log_retention_days = var.log_retention_days

@@ -301,7 +301,7 @@ variable "enable_https" {
 }
 
 variable "domain_name" {
-  description = "Domain name for the deployment (e.g., 'quine-enterprise.example.com'). The module issues an ECDSA P-384 ACM certificate for it, unless certificate_arn is set, and creates its DNS record when hosted_zone_id is set."
+  description = "Domain name for the deployment (e.g., 'quine-enterprise.example.com'). The module issues an ECDSA P-384 ACM certificate for it, unless create_certificate is false, and creates its DNS record when hosted_zone_id is set."
   type        = string
   default     = null
 }
@@ -312,8 +312,15 @@ variable "hosted_zone_id" {
   default     = null
 }
 
+variable "create_certificate" {
+  description = "Issue an ECDSA P-384 ACM certificate for domain_name, validated through hosted_zone_id. Set false to use your own certificate through certificate_arn."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "certificate_arn" {
-  description = "ARN of an existing ACM certificate to use for HTTPS, instead of the one the module issues for domain_name."
+  description = "ARN of an existing ACM certificate to use for HTTPS. Requires create_certificate = false."
   type        = string
   default     = null
 
@@ -399,7 +406,7 @@ variable "cluster_target_size" {
 }
 
 variable "enable_cluster_tls" {
-  description = "Encrypt traffic between cluster members with mutual TLS. Applies in multi-member mode (cluster_target_size > 1). The module creates a private CA and a node certificate and stores them in Secrets Manager; the private keys are also held in the Terraform state. Members with and without TLS cannot talk to each other, so changing this on a running cluster replaces every member at once."
+  description = "Encrypt traffic between cluster members with mutual TLS. Applies in multi-member mode (cluster_target_size > 1). The module creates a private CA and a node certificate and stores them in Secrets Manager; the private keys are also held in the Terraform state. Members with and without TLS cannot talk to each other: before changing this on a running cluster, stop every member (set the service desired count to 0)."
   type        = bool
   default     = true
   nullable    = false

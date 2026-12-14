@@ -12,8 +12,9 @@
 #   Enterprise container, because ECS injects secrets as environment variables
 #   and Pekko reads key material from files.
 #
-# Pekko's PEM key loader accepts RSA keys only, and the node certificate must
-# be issued directly by the CA.
+# Pekko's PEM key loader accepts RSA keys only, so the node key is RSA-3072.
+# The CA key is ECDSA P-384, which signs the certificates with SHA-384. The
+# node certificate must be issued directly by the CA.
 # -----------------------------------------------------------------------------
 
 locals {
@@ -31,7 +32,17 @@ locals {
     "-Dpekko.remote.artery.ssl.rotating-keys-engine.key-file=${local.cluster_tls_dir}/tls.key",
     "-Dpekko.remote.artery.ssl.rotating-keys-engine.cert-file=${local.cluster_tls_dir}/tls.crt",
     "-Dpekko.remote.artery.ssl.rotating-keys-engine.ca-cert-file=${local.cluster_tls_dir}/ca.crt",
+    # TLS 1.3 with AES-256 only (Pekko's default list also allows AES-128)
+    "-Dpekko.remote.artery.ssl.rotating-keys-engine.protocol=TLSv1.3",
+    "-Dpekko.remote.artery.ssl.rotating-keys-engine.enabled-algorithms.0=TLS_AES_256_GCM_SHA384",
   ]) : ""
+
+  # Prefer P-384 key exchange. This is a JVM-wide setting, so it is left alone
+  # when the caller sets it through java_opts.
+  cluster_tls_named_groups_java_opt = (
+    local.cluster_tls_enabled && !strcontains(var.java_opts, "jdk.tls.namedGroups")
+    ? "-Djdk.tls.namedGroups=secp384r1,secp256r1,x25519" : ""
+  )
 
   # Writes each PEM from its environment variable to the shared volume, using
   # bash builtins only: the container images ship few other tools.
@@ -43,6 +54,12 @@ locals {
   ])
 
   cluster_tls_secret_arn = local.cluster_tls_enabled ? aws_secretsmanager_secret.cluster_tls[0].arn : ""
+
+  # The task definition names the exact secret version. A reissued certificate
+  # is a new version, so it produces a new task definition and the service
+  # deploys it; a reference without a version would leave running tasks on the
+  # old certificate until it expired.
+  cluster_tls_secret_version_id = local.cluster_tls_enabled ? aws_secretsmanager_secret_version.cluster_tls[0].version_id : ""
 
   # Added to the Quine Enterprise container: read the files, after they exist
   cluster_tls_main_container_settings = {
@@ -71,9 +88,9 @@ locals {
     command    = [local.cluster_tls_init_script]
 
     secrets = [
-      { name = "CLUSTER_TLS_KEY", valueFrom = "${local.cluster_tls_secret_arn}:key::" },
-      { name = "CLUSTER_TLS_CERT", valueFrom = "${local.cluster_tls_secret_arn}:cert::" },
-      { name = "CLUSTER_TLS_CA", valueFrom = "${local.cluster_tls_secret_arn}:ca::" },
+      { name = "CLUSTER_TLS_KEY", valueFrom = "${local.cluster_tls_secret_arn}:key::${local.cluster_tls_secret_version_id}" },
+      { name = "CLUSTER_TLS_CERT", valueFrom = "${local.cluster_tls_secret_arn}:cert::${local.cluster_tls_secret_version_id}" },
+      { name = "CLUSTER_TLS_CA", valueFrom = "${local.cluster_tls_secret_arn}:ca::${local.cluster_tls_secret_version_id}" },
     ]
 
     mountPoints = [
@@ -99,8 +116,8 @@ locals {
 resource "tls_private_key" "cluster_ca" {
   count = local.cluster_tls_enabled ? 1 : 0
 
-  algorithm = "RSA"
-  rsa_bits  = 3072
+  algorithm   = "ECDSA"
+  ecdsa_curve = "P384"
 }
 
 resource "tls_self_signed_cert" "cluster_ca" {
