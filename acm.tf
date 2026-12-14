@@ -1,22 +1,25 @@
 # -----------------------------------------------------------------------------
 # HTTPS Certificate and DNS
 # -----------------------------------------------------------------------------
-# HTTPS is on by default. Unless certificate_arn is given, the module issues an
-# ACM certificate for domain_name and validates it through Route53.
+# HTTPS is on by default. The module issues an ACM certificate for domain_name
+# and validates it through Route53, unless create_certificate is false and the
+# caller passes certificate_arn. The choice is an explicit flag, not "is
+# certificate_arn null", so that a certificate created in the same configuration
+# (its ARN unknown until apply) can still be planned.
 # -----------------------------------------------------------------------------
 
 locals {
   # Issue a certificate unless HTTPS is off or the caller brings their own
-  create_certificate = var.enable_https && var.certificate_arn == null
+  create_certificate = var.enable_https && var.create_certificate
 
   # Create the alias record whenever the caller names a domain and its zone
-  create_dns_record = var.enable_https && var.domain_name != null && var.hosted_zone_id != null
+  create_dns_record = var.domain_name != null && var.hosted_zone_id != null
 
   # The validated certificate, so the listener waits for validation to finish
   certificate_arn = (
     !var.enable_https ? null :
-    var.certificate_arn != null ? var.certificate_arn :
-    aws_acm_certificate_validation.this[0].certificate_arn
+    local.create_certificate ? aws_acm_certificate_validation.this[0].certificate_arn :
+    var.certificate_arn
   )
 }
 
@@ -41,7 +44,12 @@ resource "aws_acm_certificate" "this" {
 
     precondition {
       condition     = var.domain_name != null && var.hosted_zone_id != null
-      error_message = "HTTPS is on by default and needs a certificate. Set domain_name and hosted_zone_id so the module can issue one, or set certificate_arn to use your own, or set enable_https = false to serve plain HTTP."
+      error_message = "HTTPS is on by default and needs a certificate. Set domain_name and hosted_zone_id so the module can issue one, or set create_certificate = false and certificate_arn to use your own, or set enable_https = false to serve plain HTTP."
+    }
+
+    precondition {
+      condition     = var.certificate_arn == null
+      error_message = "certificate_arn is set, but the module is also issuing a certificate. Set create_certificate = false to use your own certificate."
     }
   }
 }
