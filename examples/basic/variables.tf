@@ -38,3 +38,17 @@ variable "java_opts" {
   type        = string
   default     = ""
 }
+
+# -----------------------------------------------------------------------------
+# HTTPS Configuration
+# -----------------------------------------------------------------------------
+
+variable "domain_name" {
+  description = "Domain name for Quine Enterprise (e.g., 'quine-enterprise.example.com'). The module issues the certificate and creates the DNS record for it."
+  type        = string
+}
+
+variable "hosted_zone_id" {
+  description = "ID of the public Route53 hosted zone that serves domain_name."
+  type        = string
+}

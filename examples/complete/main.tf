@@ -73,65 +73,6 @@ data "aws_subnets" "selected" {
 }
 
 # -----------------------------------------------------------------------------
-# Locals
-# -----------------------------------------------------------------------------
-
-locals {
-  # Create a certificate if HTTPS is enabled, no certificate ARN is provided, and domain_name is set
-  create_certificate = var.enable_https && var.certificate_arn == null && var.domain_name != null
-
-  # Use provided certificate ARN or the one we create
-  certificate_arn = var.certificate_arn != null ? var.certificate_arn : (
-    local.create_certificate ? aws_acm_certificate.this[0].arn : null
-  )
-}
-
-# -----------------------------------------------------------------------------
-# ACM Certificate (created when enable_https=true and no certificate_arn provided)
-# -----------------------------------------------------------------------------
-
-resource "aws_acm_certificate" "this" {
-  count = local.create_certificate ? 1 : 0
-
-  domain_name       = var.domain_name
-  validation_method = "DNS"
-
-  lifecycle {
-    create_before_destroy = true
-  }
-
-  tags = {
-    Name = "${var.project_name}-certificate"
-  }
-}
-
-# Route53 records for ACM certificate DNS validation
-resource "aws_route53_record" "cert_validation" {
-  for_each = local.create_certificate ? {
-    for dvo in aws_acm_certificate.this[0].domain_validation_options : dvo.domain_name => {
-      name   = dvo.resource_record_name
-      record = dvo.resource_record_value
-      type   = dvo.resource_record_type
-    }
-  } : {}
-
-  allow_overwrite = true
-  name            = each.value.name
-  records         = [each.value.record]
-  ttl             = 60
-  type            = each.value.type
-  zone_id         = var.hosted_zone_id
-}
-
-# Wait for certificate validation to complete
-resource "aws_acm_certificate_validation" "this" {
-  count = local.create_certificate ? 1 : 0
-
-  certificate_arn         = aws_acm_certificate.this[0].arn
-  validation_record_fqdns = [for record in aws_route53_record.cert_validation : record.fqdn]
-}
-
-# -----------------------------------------------------------------------------
 # Module Deployment
 # -----------------------------------------------------------------------------
 
@@ -186,14 +127,13 @@ module "quine_enterprise" {
   health_check_interval      = var.health_check_interval
   enable_deletion_protection = var.enable_deletion_protection
 
-  # HTTPS configuration
+  # HTTPS configuration (on by default)
+  # The module issues a certificate for domain_name unless certificate_arn is set
   enable_https    = var.enable_https
-  certificate_arn = local.certificate_arn
+  domain_name     = var.domain_name
+  hosted_zone_id  = var.hosted_zone_id
+  certificate_arn = var.certificate_arn
   ssl_policy      = var.ssl_policy
-
-  depends_on = [
-    aws_acm_certificate_validation.this
-  ]
 
   # Logging
   log_retention_days = var.log_retention_days
@@ -207,22 +147,4 @@ module "quine_enterprise" {
 
   # Custom tags
   tags = var.tags
-}
-
-# -----------------------------------------------------------------------------
-# Route53 Alias Record for ALB
-# -----------------------------------------------------------------------------
-
-resource "aws_route53_record" "alb_alias" {
-  count = var.domain_name != null && var.hosted_zone_id != null ? 1 : 0
-
-  zone_id = var.hosted_zone_id
-  name    = var.domain_name
-  type    = "A"
-
-  alias {
-    name                   = module.quine_enterprise.alb_dns_name
-    zone_id                = module.quine_enterprise.alb_zone_id
-    evaluate_target_health = true
-  }
 }
