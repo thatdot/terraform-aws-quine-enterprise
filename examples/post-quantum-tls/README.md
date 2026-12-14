@@ -10,13 +10,27 @@ Traffic recorded today can be decrypted later, once a quantum computer can break
 | --------------------------- | ------------------------------------------------------- | ------------- |
 | Key exchange, client to ALB | `ELBSecurityPolicy-TLS13-1-3-PQ-2025-09`: hybrid ML-KEM | Yes           |
 | Protocol, client to ALB     | TLS 1.3 only                                            | n/a           |
+| Cipher, client to ALB       | AES-128-GCM, AES-256-GCM or ChaCha20; the ALB chooses   | n/a           |
 | Certificate, client to ALB  | ECDSA P-384 (`EC_secp384r1`), issued by ACM             | No            |
 | ALB to the container        | HTTP inside the VPC                                     | No            |
 
 - **Key exchange** is hybrid: the load balancer offers ML-KEM combined with a classical curve. A client that supports it gets a post-quantum key exchange. A client that does not falls back to a classical one and still connects.
-- **The certificate** stays classical, because a load balancer cannot serve a post-quantum (ML-DSA) certificate. P-384 meets CNSA 1.0.
+- **The certificate** stays classical, because a load balancer cannot serve a post-quantum (ML-DSA) certificate. A P-384 key is the CNSA 1.0 level.
 - **TLS 1.3 only:** clients limited to TLS 1.2 cannot connect. Use `ELBSecurityPolicy-TLS13-1-2-PQ-2025-09`, the module default, if you need them.
-- **FIPS:** use `ELBSecurityPolicy-TLS13-1-3-FIPS-PQ-2025-09` if you require FIPS endpoints.
+
+## Choosing a Policy
+
+This example favors compatibility: every TLS 1.3 client connects, and most get post-quantum key exchange without any setup. It is not a CNSA suite, because the load balancer may choose AES-128 and ML-KEM-768.
+
+| Policy                                                       | Key exchange offered                         | Ciphers          | Use when                                            |
+| ------------------------------------------------------------ | -------------------------------------------- | ---------------- | --------------------------------------------------- |
+| `ELBSecurityPolicy-TLS13-1-3-PQ-2025-09` (this example)      | Hybrid ML-KEM-768 and ML-KEM-1024, classical | AES-128, AES-256 | You want post-quantum key exchange for most clients |
+| `ELBSecurityPolicy-TLS13-1-3-FIPS-PQ-2025-09`                | As above, FIPS-validated cryptography        | AES-128, AES-256 | You also require FIPS-validated cryptography        |
+| `ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07` | ML-KEM-1024, or classical P-384              | AES-256 only     | You must meet CNSA 2.0                              |
+
+With the CNSA 2.0 policy, a client gets post-quantum key exchange only if it offers ML-KEM-1024 by itself. Most clients today offer the hybrid `X25519MLKEM768` instead: they fall back to classical P-384 and get no post-quantum protection. A client that offers neither ML-KEM-1024 nor P-384 cannot connect.
+
+To change the policy, edit `ssl_policy` in `main.tf`. The listener is updated in place.
 
 ## Prerequisites
 
@@ -60,7 +74,7 @@ With OpenSSL 3.5 or later:
 
 ```bash
 openssl s_client -connect quine-enterprise.example.com:443 -groups X25519MLKEM768 </dev/null 2>/dev/null \
-  | grep -E 'Negotiated TLS1.3 group|Peer signature type|Server public key'
+  | grep -E 'Negotiated TLS1.3 group|Peer signature type|Cipher is|Server public key'
 ```
 
 Expected:
@@ -68,7 +82,16 @@ Expected:
 ```
 Peer signature type: ecdsa_secp384r1_sha384
 Negotiated TLS1.3 group: X25519MLKEM768
+New, TLSv1.3, Cipher is TLS_AES_128_GCM_SHA256
 Server public key is 384 bit
+```
+
+For the strongest set this policy offers, ask for it from the client:
+
+```bash
+openssl s_client -connect quine-enterprise.example.com:443 -groups SecP384r1MLKEM1024 \
+  -ciphersuites TLS_AES_256_GCM_SHA384 </dev/null 2>/dev/null \
+  | grep -E 'Negotiated TLS1.3 group|Cipher is'
 ```
 
 A TLS 1.2 connection is refused:
@@ -96,15 +119,14 @@ terraform destroy
 
 ## Outputs
 
-| Name                 | Description                         |
-| -------------------- | ----------------------------------- |
-| url                  | URL to access Quine Enterprise      |
-| ssl_policy           | TLS security policy on the listener |
-| certificate_arn      | ACM certificate ARN                 |
-| alb_dns_name         | ALB DNS name                        |
-| ecs_cluster_name     | ECS cluster name                    |
-| ecs_service_name     | ECS service name                    |
-| cloudwatch_log_group | CloudWatch log group name           |
+| Name                 | Description                    |
+| -------------------- | ------------------------------ |
+| url                  | URL to access Quine Enterprise |
+| certificate_arn      | ACM certificate ARN            |
+| alb_dns_name         | ALB DNS name                   |
+| ecs_cluster_name     | ECS cluster name               |
+| ecs_service_name     | ECS service name               |
+| cloudwatch_log_group | CloudWatch log group name      |
 
 ## Next Steps
 

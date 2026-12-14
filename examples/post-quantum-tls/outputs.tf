@@ -7,11 +7,6 @@ output "url" {
   value       = "https://${var.domain_name}"
 }
 
-output "ssl_policy" {
-  description = "TLS security policy on the HTTPS listener"
-  value       = "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"
-}
-
 output "certificate_arn" {
   description = "ARN of the ECDSA P-384 ACM certificate"
   value       = aws_acm_certificate.this.arn
