@@ -148,3 +148,18 @@ run "license_secret_created_in_same_configuration" {
     source = "./tests/fixtures/inline_secret"
   }
 }
+
+run "https_listener_defaults_to_post_quantum_policy" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    enable_https           = true
+    certificate_arn        = "arn:aws:acm:us-west-2:123456789012:certificate/12345678-1234-1234-1234-123456789012"
+  }
+
+  assert {
+    condition     = aws_lb_listener.https[0].ssl_policy == "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
+    error_message = "The HTTPS listener should default to the post-quantum TLS 1.2+ policy."
+  }
+}

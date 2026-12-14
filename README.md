@@ -216,11 +216,11 @@ See the [examples](./examples/) directory for complete usage examples:
 
 ### HTTPS
 
-| Name              | Description           | Type     | Default                                 |
-| ----------------- | --------------------- | -------- | --------------------------------------- |
-| `enable_https`    | Enable HTTPS listener | `bool`   | `false`                                 |
-| `certificate_arn` | ACM certificate ARN   | `string` | `null`                                  |
-| `ssl_policy`      | SSL policy            | `string` | `"ELBSecurityPolicy-TLS13-1-2-2021-06"` |
+| Name              | Description           | Type     | Default                                    |
+| ----------------- | --------------------- | -------- | ------------------------------------------ |
+| `enable_https`    | Enable HTTPS listener | `bool`   | `false`                                    |
+| `certificate_arn` | ACM certificate ARN   | `string` | `null`                                     |
+| `ssl_policy`      | SSL policy            | `string` | `"ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"` |
 
 ### Logging
 

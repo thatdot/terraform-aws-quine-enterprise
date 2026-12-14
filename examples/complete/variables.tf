@@ -206,7 +206,7 @@ variable "certificate_arn" {
 variable "ssl_policy" {
   description = "SSL policy for HTTPS"
   type        = string
-  default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  default     = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
 }
 
 variable "domain_name" {
