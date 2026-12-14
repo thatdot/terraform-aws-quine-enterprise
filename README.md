@@ -13,6 +13,7 @@ Terraform module to deploy Quine Enterprise on AWS ECS Fargate with an Applicati
 - **HTTPS by Default** - A CNSA 2.0 TLS policy with post-quantum key exchange, and an ECDSA P-384 ACM certificate the module issues for your domain
 - **CloudWatch Integration** - Container logs with configurable retention
 - **Container Insights** - Optional detailed container metrics
+- **Encrypted Cluster Traffic** - Mutual TLS between cluster members in multi-member mode, with a private CA the module creates
 - **IAM Least Privilege** - Separate execution and task roles with minimal permissions
 - **Secrets Management** - Native integration with AWS Secrets Manager and SSM Parameter Store
 - **Production Ready** - Deployment circuit breaker, deletion protection, and proper tagging
@@ -138,6 +139,7 @@ Two things follow from ECS fetching the secret at task start:
 | --------- | ------------- |
 | terraform | >= 1.5.0      |
 | aws       | >= 5.0, < 6.0 |
+| tls       | >= 4.0        |
 
 The default health check uses the v2 API (`/api/v2/system/liveness`), so the container image must be Quine Enterprise 2.0.0 or later. The container health check runs under `bash` inside the container and needs no `curl` or `wget`, so it works with the minimal images as well as earlier ones.
 
@@ -146,6 +148,7 @@ The default health check uses the v2 API (`/api/v2/system/liveness`), so the con
 | Name | Version |
 | ---- | ------- |
 | aws  | >= 5.0  |
+| tls  | >= 4.0  |
 
 ## Usage
 
@@ -261,6 +264,7 @@ The [post-quantum TLS example](./examples/post-quantum-tls/) compares the polici
 | Name                               | Description                                                              | Type     | Default |
 | ---------------------------------- | ------------------------------------------------------------------------ | -------- | ------- |
 | `cluster_target_size`              | Target number of cluster members (enables multi-member mode when > 1)    | `number` | `1`     |
+| `enable_cluster_tls`               | Encrypt traffic between cluster members with mutual TLS (multi-member mode only) | `bool` | `true` |
 | `cluster_port`                     | Port for Pekko remoting (inter-node communication after cluster formation) | `number` | `25520` |
 | `cluster_management_port`          | Port for Pekko cluster bootstrap HTTP discovery (contact point probing)  | `number` | `7626`  |
 | `service_discovery_namespace_name` | Private DNS namespace name (defaults to `{project_name}.local`)          | `string` | `null`  |
@@ -491,6 +495,30 @@ module "quine_enterprise" {
 }
 ```
 
+
+### Cluster Transport Encryption
+
+In multi-member mode, cluster members talk to each other on `cluster_port`. The module encrypts that traffic with mutual TLS by default. There is nothing to configure.
+
+How it works:
+
+- The module creates a private CA and one node certificate, shared by every member, and stores them in one Secrets Manager secret.
+- Members trust only that CA. A process without the node key cannot join the cluster or read its traffic.
+- An init container in each task writes the key and certificates to a task volume, then exits. Quine Enterprise reads them from there. The init container reuses `container_image`, so there is no extra image to pull.
+
+What to know:
+
+| Topic | Detail |
+| --- | --- |
+| Algorithms | RSA-3072 keys, the TLS version and cipher suites of the JVM in the image. This hop has no post-quantum key exchange. It stays inside your VPC, behind the cluster's security group. |
+| Terraform state | The CA and node private keys are held in the Terraform state. Store the state encrypted, with access limited. |
+| Certificate renewal | The node certificate is valid for 2 years, the CA for 10. `terraform apply` reissues the node certificate in its last 6 months and the CA in its last year. Run `terraform apply` at least once a year, or a restarted member will fail to join once the certificate has expired. |
+| Applying a renewal | A reissued node certificate is signed by the same CA, so members with the old and new certificate work together and the service rolls as usual. A reissued CA is a full cluster restart. |
+| Turning it on or off | Members with and without TLS cannot talk to each other. Changing `enable_cluster_tls` on a running cluster needs every member stopped first. |
+| Not covered | The cluster management port (`cluster_management_port`) carries membership discovery only and stays plain HTTP, limited to the cluster's security group. |
+
+To run without it, set `enable_cluster_tls = false`.
+
 ## Upgrading
 
 ### From 2.x to 3.0
@@ -504,8 +532,9 @@ Version 3.0 makes the secure settings the defaults. Review each row before you u
 | `ssl_policy` defaults to a CNSA 2.0 policy                     | Nothing if your clients support TLS 1.3 with AES-256 and either ML-KEM-1024 or P-384. Otherwise set `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"`. |
 | `kms:Decrypt` is no longer granted on every key                | If a secret is encrypted with a customer managed KMS key, list the key in `secrets_kms_key_arns`. Secrets under the AWS managed keys need nothing.           |
 | `alb_url` reports `https://<domain_name>` when a domain is set | Update anything that parses this output.                                                                                                                     |
+| Traffic between cluster members is encrypted (`enable_cluster_tls = true`) | Plan for a short outage of a multi-member cluster: members with and without TLS cannot talk to each other, so stop the cluster (set the service's desired count to 0) before you apply. Run `terraform init -upgrade` for the new `tls` provider. To keep plain TCP, set `enable_cluster_tls = false`. |
 
-`enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
+`enable_cluster_tls` is new in 3.0. `enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
 
 ### From Direct Terraform to Module
 

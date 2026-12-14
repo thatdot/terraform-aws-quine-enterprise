@@ -291,3 +291,127 @@ run "kms_decrypt_is_limited_to_the_given_keys" {
     error_message = "kms:Decrypt must stay limited to use through Secrets Manager and SSM."
   }
 }
+
+run "cluster_transport_is_encrypted_in_multi_member_mode" {
+  command = plan
+
+  # The secret's ARN is only known after apply; pin it so the plan can be checked
+  override_resource {
+    target          = aws_secretsmanager_secret.cluster_tls[0]
+    override_during = plan
+    values = {
+      arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:qe-test/cluster-tls-AbCdEf"
+    }
+  }
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_target_size    = 3
+  }
+
+  assert {
+    condition     = strcontains(local.java_opts_value, "-Dpekko.remote.artery.transport=tls-tcp")
+    error_message = "A multi-member cluster should run its cluster transport on tls-tcp by default."
+  }
+
+  assert {
+    condition     = strcontains(local.java_opts_value, "rotating-keys-engine.ca-cert-file=/run/cluster-tls/ca.crt")
+    error_message = "The JVM should be pointed at the PEM files on the shared volume."
+  }
+
+  assert {
+    condition     = tls_private_key.cluster_node[0].algorithm == "RSA" && tls_private_key.cluster_node[0].rsa_bits == 3072
+    error_message = "The node key should be RSA-3072: Pekko's PEM loader accepts RSA only."
+  }
+
+  assert {
+    condition     = tls_self_signed_cert.cluster_ca[0].is_ca_certificate
+    error_message = "The module should create a private CA for the cluster."
+  }
+
+  assert {
+    condition     = [for v in aws_ecs_task_definition.main.volume : v.name] == ["cluster-tls"]
+    error_message = "The task should have a volume that carries the TLS files between containers."
+  }
+
+  assert {
+    condition     = local.cluster_tls_main_container_settings.dependsOn == [{ containerName = "cluster-tls-init", condition = "SUCCESS" }]
+    error_message = "Quine Enterprise should start only after the init container has written the TLS files."
+  }
+
+  assert {
+    condition     = local.cluster_tls_main_container_settings.mountPoints[0].readOnly == true
+    error_message = "Quine Enterprise should mount the TLS files read-only."
+  }
+
+  assert {
+    condition     = local.cluster_tls_init_container_definition.essential == false && local.cluster_tls_init_container_definition.image == var.container_image
+    error_message = "The init container should be non-essential and reuse the product image."
+  }
+
+  assert {
+    condition     = [for s in local.cluster_tls_init_container_definition.secrets : s.name] == ["CLUSTER_TLS_KEY", "CLUSTER_TLS_CERT", "CLUSTER_TLS_CA"]
+    error_message = "The init container should receive the key, certificate and CA certificate as secrets."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[0].Resource == [
+      "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf",
+      "arn:aws:secretsmanager:us-west-2:123456789012:secret:qe-test/cluster-tls-AbCdEf",
+    ]
+    error_message = "The execution role should be able to read the cluster TLS secret as well as the license key."
+  }
+
+  assert {
+    condition     = [for c in jsondecode(aws_ecs_task_definition.main.container_definitions) : c.name] == ["quine-enterprise", "cluster-tls-init"]
+    error_message = "The task should run Quine Enterprise and the cluster TLS init container."
+  }
+
+  assert {
+    condition     = jsondecode(aws_ecs_task_definition.main.container_definitions)[1].secrets[0].valueFrom == "arn:aws:secretsmanager:us-west-2:123456789012:secret:qe-test/cluster-tls-AbCdEf:key::"
+    error_message = "The init container should read the private key from the cluster TLS secret."
+  }
+}
+
+run "single_member_has_no_cluster_tls" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+  }
+
+  assert {
+    condition     = length(tls_private_key.cluster_node) == 0 && length(aws_secretsmanager_secret.cluster_tls) == 0
+    error_message = "A single member has no cluster transport, so no key material should be created."
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_ecs_task_definition.main.container_definitions)) == 1
+    error_message = "A single member should run without the init container."
+  }
+
+  assert {
+    condition     = !strcontains(local.java_opts_value, "tls-tcp") && length(aws_ecs_task_definition.main.volume) == 0
+    error_message = "A single member should have no cluster TLS settings."
+  }
+}
+
+run "cluster_tls_can_be_turned_off" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_target_size    = 3
+    enable_cluster_tls     = false
+  }
+
+  assert {
+    condition     = length(tls_private_key.cluster_node) == 0 && length(aws_secretsmanager_secret.cluster_tls) == 0
+    error_message = "With enable_cluster_tls = false, no key material should be created."
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_ecs_task_definition.main.container_definitions)) == 1 && !strcontains(local.java_opts_value, "tls-tcp")
+    error_message = "With enable_cluster_tls = false, the cluster should run on plain tcp with no init container."
+  }
+}
