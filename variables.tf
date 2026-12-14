@@ -294,13 +294,26 @@ variable "enable_deletion_protection" {
 # -----------------------------------------------------------------------------
 
 variable "enable_https" {
-  description = "Enable HTTPS listener on the ALB. Requires certificate_arn."
+  description = "Serve HTTPS on the ALB and redirect HTTP to it. On by default, and requires either domain_name with hosted_zone_id, or certificate_arn. Set to false to serve plain HTTP."
   type        = bool
-  default     = false
+  default     = true
+  nullable    = false
+}
+
+variable "domain_name" {
+  description = "Domain name for the deployment (e.g., 'quine-enterprise.example.com'). The module issues an ECDSA P-384 ACM certificate for it, unless certificate_arn is set, and creates its DNS record when hosted_zone_id is set."
+  type        = string
+  default     = null
+}
+
+variable "hosted_zone_id" {
+  description = "ID of the public Route53 hosted zone that serves domain_name. Used to validate the certificate and to create the alias record for the ALB."
+  type        = string
+  default     = null
 }
 
 variable "certificate_arn" {
-  description = "ARN of the ACM certificate for HTTPS. Required if enable_https is true."
+  description = "ARN of an existing ACM certificate to use for HTTPS, instead of the one the module issues for domain_name."
   type        = string
   default     = null
 
@@ -311,9 +324,9 @@ variable "certificate_arn" {
 }
 
 variable "ssl_policy" {
-  description = "SSL policy for the HTTPS listener."
+  description = "TLS security policy for the HTTPS listener. The default is a CNSA 2.0 policy: TLS 1.3 only, AES-256 only, and ML-KEM-1024 key exchange with classical P-384 as the fallback. Clients that support neither ML-KEM-1024 nor P-384 (for example, ones that offer only X25519), or only TLS 1.2, cannot connect: set ELBSecurityPolicy-TLS13-1-2-PQ-2025-09 for those."
   type        = string
-  default     = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
+  default     = "ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07"
 }
 
 # -----------------------------------------------------------------------------
@@ -359,7 +372,7 @@ variable "additional_execution_role_policy_arns" {
 }
 
 variable "secrets_kms_key_arns" {
-  description = "ARNs of the customer managed KMS keys that encrypt the license key and container secrets. When set, the execution role may decrypt with these keys only. When empty, it may decrypt with any key, but only through Secrets Manager and SSM. Secrets under the AWS managed keys need no entry."
+  description = "ARNs of the customer managed KMS keys that encrypt the license key and container secrets. The execution role may decrypt with these keys only, and only through Secrets Manager and SSM. Secrets under the AWS managed keys need no entry."
   type        = list(string)
   default     = []
   nullable    = false

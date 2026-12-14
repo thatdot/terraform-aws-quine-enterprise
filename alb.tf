@@ -2,7 +2,7 @@
 # Application Load Balancer
 # -----------------------------------------------------------------------------
 # This file defines the ALB, target group, and listeners.
-# Supports both HTTP and optional HTTPS with ACM certificates.
+# HTTPS is on by default, with HTTP redirected to it. See acm.tf for the certificate.
 # -----------------------------------------------------------------------------
 
 # Application Load Balancer
@@ -86,7 +86,7 @@ resource "aws_lb_listener" "http" {
   tags = local.common_tags
 }
 
-# HTTPS Listener (optional)
+# HTTPS Listener (on unless enable_https is false)
 resource "aws_lb_listener" "https" {
   count = var.enable_https ? 1 : 0
 
@@ -94,7 +94,7 @@ resource "aws_lb_listener" "https" {
   port              = 443
   protocol          = "HTTPS"
   ssl_policy        = var.ssl_policy
-  certificate_arn   = var.certificate_arn
+  certificate_arn   = local.certificate_arn
 
   default_action {
     type             = "forward"
