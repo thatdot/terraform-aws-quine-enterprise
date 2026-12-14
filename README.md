@@ -8,9 +8,9 @@ Terraform module to deploy Quine Enterprise on AWS ECS Fargate with an Applicati
 ## Features
 
 - **ECS Fargate** - Serverless container orchestration (no EC2 instances to manage)
-- **Application Load Balancer** - HTTP/HTTPS traffic distribution with health checks
+- **Application Load Balancer** - HTTPS traffic distribution with health checks; HTTP redirects to HTTPS
 - **Auto-discovery** - Automatically uses default VPC if none specified
-- **HTTPS Support** - Optional TLS termination with ACM certificates
+- **HTTPS by Default** - A CNSA 2.0 TLS policy with post-quantum key exchange, and an ECDSA P-384 ACM certificate the module issues for your domain
 - **CloudWatch Integration** - Container logs with configurable retention
 - **Container Insights** - Optional detailed container metrics
 - **IAM Least Privilege** - Separate execution and task roles with minimal permissions
@@ -57,6 +57,10 @@ module "quine_enterprise" {
 
   # License key, read from AWS Secrets Manager (see "License Key" below)
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+
+  # HTTPS is on by default: the module issues a certificate for this domain
+  domain_name    = "quine-enterprise.example.com"
+  hosted_zone_id = "Z0123456789ABCDEFGHIJ"
 }
 
 output "url" {
@@ -85,9 +89,9 @@ module "quine_enterprise" {
   container_memory = 8192
   desired_count    = 2
 
-  # HTTPS
-  enable_https    = true
-  certificate_arn = "arn:aws:acm:us-west-2:123456789012:certificate/..."
+  # HTTPS (on by default)
+  domain_name    = "quine-enterprise.example.com"
+  hosted_zone_id = "Z0123456789ABCDEFGHIJ"
 
   # Production settings
   enable_deletion_protection = true
@@ -149,7 +153,7 @@ See the [examples](./examples/) directory for complete usage examples:
 
 - [Basic](./examples/basic/) - Minimal configuration using defaults
 - [Complete](./examples/complete/) - Production setup with all options
-- [Post-Quantum TLS](./examples/post-quantum-tls/) - Basic setup plus HTTPS under a CNSA 2.0 policy with post-quantum key exchange and a P-384 certificate
+- [Post-Quantum TLS](./examples/post-quantum-tls/) - The basic setup with the TLS policy spelled out: what it protects, and how to choose a different one
 
 ## Inputs
 
@@ -217,11 +221,25 @@ See the [examples](./examples/) directory for complete usage examples:
 
 ### HTTPS
 
-| Name              | Description           | Type     | Default                                    |
-| ----------------- | --------------------- | -------- | ------------------------------------------ |
-| `enable_https`    | Enable HTTPS listener | `bool`   | `false`                                    |
-| `certificate_arn` | ACM certificate ARN   | `string` | `null`                                     |
-| `ssl_policy`      | SSL policy            | `string` | `"ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"` |
+HTTPS is on by default and needs a certificate: set `domain_name` and `hosted_zone_id`, or `certificate_arn`.
+
+| Name              | Description                                                                                     | Type     | Default                                                        |
+| ----------------- | ----------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------- |
+| `enable_https`    | Serve HTTPS and redirect HTTP to it. Set `false` for plain HTTP                                 | `bool`   | `true`                                                         |
+| `domain_name`     | Domain name. The module issues an ECDSA P-384 ACM certificate for it and creates its DNS record | `string` | `null`                                                         |
+| `hosted_zone_id`  | Public Route53 hosted zone that serves `domain_name`                                            | `string` | `null`                                                         |
+| `certificate_arn` | Existing ACM certificate to use instead of issuing one                                          | `string` | `null`                                                         |
+| `ssl_policy`      | TLS security policy. The default is CNSA 2.0; see [TLS Policy](#tls-policy)                     | `string` | `"ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07"` |
+
+#### TLS Policy
+
+The default policy is TLS 1.3 only and AES-256 only, with ML-KEM-1024 post-quantum key exchange and classical P-384 as the fallback.
+
+- A client that offers ML-KEM-1024 gets post-quantum key exchange. Other clients fall back to P-384.
+- A client that supports neither, such as one that offers only X25519, or one limited to TLS 1.2, cannot connect.
+- To accept those clients, opt in to the hybrid post-quantum policy: `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"`.
+
+The [post-quantum TLS example](./examples/post-quantum-tls/) compares the policies.
 
 ### Logging
 
@@ -231,12 +249,12 @@ See the [examples](./examples/) directory for complete usage examples:
 
 ### Security
 
-| Name                                    | Description                                                                                                 | Type           | Default         |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------- | --------------- |
-| `alb_ingress_cidr_blocks`               | CIDR blocks allowed to access ALB                                                                           | `list(string)` | `["0.0.0.0/0"]` |
-| `additional_task_role_policy_arns`      | Additional IAM policies for task role                                                                       | `list(string)` | `[]`            |
-| `additional_execution_role_policy_arns` | Additional IAM policies for execution role                                                                  | `list(string)` | `[]`            |
-| `secrets_kms_key_arns`                  | KMS keys the execution role may decrypt secrets with (empty: any key, through Secrets Manager and SSM only) | `list(string)` | `[]`            |
+| Name                                    | Description                                                                                                             | Type           | Default         |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------- | --------------- |
+| `alb_ingress_cidr_blocks`               | CIDR blocks allowed to access ALB                                                                                       | `list(string)` | `["0.0.0.0/0"]` |
+| `additional_task_role_policy_arns`      | Additional IAM policies for task role                                                                                   | `list(string)` | `[]`            |
+| `additional_execution_role_policy_arns` | Additional IAM policies for execution role                                                                              | `list(string)` | `[]`            |
+| `secrets_kms_key_arns`                  | Customer managed KMS keys the execution role may decrypt secrets with. Secrets under the AWS managed keys need no entry | `list(string)` | `[]`            |
 
 ### Quine Enterprise Cluster
 
@@ -252,14 +270,15 @@ See the [examples](./examples/) directory for complete usage examples:
 
 ### Load Balancer
 
-| Name               | Description         |
-| ------------------ | ------------------- |
-| `alb_id`           | ALB ID              |
-| `alb_arn`          | ALB ARN             |
-| `alb_dns_name`     | ALB DNS name        |
-| `alb_zone_id`      | ALB Route53 zone ID |
-| `alb_url`          | Application URL     |
-| `target_group_arn` | Target group ARN    |
+| Name               | Description                                      |
+| ------------------ | ------------------------------------------------ |
+| `alb_id`           | ALB ID                                           |
+| `alb_arn`          | ALB ARN                                          |
+| `alb_dns_name`     | ALB DNS name                                     |
+| `alb_zone_id`      | ALB Route53 zone ID                              |
+| `alb_url`          | Application URL                                  |
+| `certificate_arn`  | ARN of the ACM certificate on the HTTPS listener |
+| `target_group_arn` | Target group ARN                                 |
 
 ### ECS
 
@@ -386,7 +405,7 @@ module "quine_enterprise" {
 }
 ```
 
-### With HTTPS and Route53
+### With Your Own Certificate
 
 ```hcl
 module "quine_enterprise" {
@@ -397,20 +416,29 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
-  enable_https    = true
-  certificate_arn = aws_acm_certificate.quine_enterprise.arn
+  # Use an existing certificate. With hosted_zone_id also set, the module still
+  # creates the DNS record for domain_name.
+  certificate_arn = "arn:aws:acm:us-west-2:123456789012:certificate/..."
+  domain_name     = "quine-enterprise.example.com"
 }
+```
 
-resource "aws_route53_record" "quine_enterprise" {
-  zone_id = data.aws_route53_zone.main.zone_id
-  name    = "quine-enterprise.example.com"
-  type    = "A"
+### With the Hybrid TLS Policy
 
-  alias {
-    name                   = module.quine_enterprise.alb_dns_name
-    zone_id                = module.quine_enterprise.alb_zone_id
-    evaluate_target_health = true
-  }
+```hcl
+module "quine_enterprise" {
+  source = "github.com/thatdot/terraform-aws-quine-enterprise"
+
+  project_name    = "quine-enterprise"
+  container_image = "your-registry/quine-enterprise:latest"
+
+  license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+
+  domain_name    = "quine-enterprise.example.com"
+  hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+
+  # Accept clients that offer only X25519, or only TLS 1.2
+  ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
 }
 ```
 
@@ -464,6 +492,20 @@ module "quine_enterprise" {
 ```
 
 ## Upgrading
+
+### From 2.x to 3.0
+
+Version 3.0 makes the secure settings the defaults. Review each row before you upgrade.
+
+| Change                                                         | What you must do                                                                                                                                             |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| HTTPS is on by default (`enable_https = true`)                 | Set `domain_name` and `hosted_zone_id`, or `certificate_arn`. To keep plain HTTP, set `enable_https = false`.                                                |
+| The module issues the certificate and DNS record               | If you created them yourself, either keep passing `certificate_arn`, or remove yours and let the module create them.                                         |
+| `ssl_policy` defaults to a CNSA 2.0 policy                     | Nothing if your clients support TLS 1.3 with AES-256 and either ML-KEM-1024 or P-384. Otherwise set `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"`. |
+| `kms:Decrypt` is no longer granted on every key                | If a secret is encrypted with a customer managed KMS key, list the key in `secrets_kms_key_arns`. Secrets under the AWS managed keys need nothing.           |
+| `alb_url` reports `https://<domain_name>` when a domain is set | Update anything that parses this output.                                                                                                                     |
+
+`enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
 
 ### From Direct Terraform to Module
 

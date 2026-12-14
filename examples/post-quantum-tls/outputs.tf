@@ -4,12 +4,12 @@
 
 output "url" {
   description = "URL to access Quine Enterprise web interface"
-  value       = "https://${var.domain_name}"
+  value       = module.quine_enterprise.alb_url
 }
 
 output "certificate_arn" {
   description = "ARN of the ECDSA P-384 ACM certificate"
-  value       = aws_acm_certificate.this.arn
+  value       = module.quine_enterprise.certificate_arn
 }
 
 output "alb_dns_name" {
