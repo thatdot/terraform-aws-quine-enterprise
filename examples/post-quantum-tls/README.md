@@ -1,6 +1,6 @@
 # Post-Quantum TLS Example
 
-The [basic example](../basic/) plus HTTPS under a CNSA 2.0 policy with post-quantum key exchange, for Quine Enterprise on AWS ECS Fargate.
+HTTPS under a CNSA 2.0 policy with post-quantum key exchange, for Quine Enterprise on AWS ECS Fargate. These are the module's defaults: this example is the [basic example](../basic/) with the TLS policy spelled out, and it explains what the policy protects and how to choose a different one.
 
 Traffic recorded today can be decrypted later, once a quantum computer can break classical key exchange. This example protects the connection between clients and the load balancer against that, for clients that support ML-KEM-1024.
 
@@ -23,15 +23,15 @@ Traffic recorded today can be decrypted later, once a quantum computer can break
 
 This example favors compliance: every connection uses CNSA-approved algorithms. The cost is that common clients take the classical fallback until they support ML-KEM-1024.
 
-| Policy                                                                      | Key exchange offered                         | Ciphers                    | Use when                                                       |
-| --------------------------------------------------------------------------- | -------------------------------------------- | -------------------------- | -------------------------------------------------------------- |
-| `ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07` (this example) | ML-KEM-1024, or classical P-384              | AES-256 only               | You need CNSA-approved algorithms only, on the way to CNSA 2.0 |
-| `ELBSecurityPolicy-TLS13-1-3-PQ-2025-09`                                    | Hybrid ML-KEM-768 and ML-KEM-1024, classical | AES-128, AES-256, ChaCha20 | You want post-quantum key exchange for most clients today      |
-| `ELBSecurityPolicy-TLS13-1-2-PQ-2025-09` (the module default)               | As above                                     | AES-128, AES-256, ChaCha20 | You also need TLS 1.2 clients                                  |
+| Policy                                                                                              | Key exchange offered                         | Ciphers                    | Use when                                                       |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------- | -------------------------------------------------------------- |
+| `ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07` (this example, and the module default) | ML-KEM-1024, or classical P-384              | AES-256 only               | You need CNSA-approved algorithms only, on the way to CNSA 2.0 |
+| `ELBSecurityPolicy-TLS13-1-3-PQ-2025-09`                                                            | Hybrid ML-KEM-768 and ML-KEM-1024, classical | AES-128, AES-256, ChaCha20 | You want post-quantum key exchange for most clients today      |
+| `ELBSecurityPolicy-TLS13-1-2-PQ-2025-09`                                                            | As above                                     | AES-128, AES-256, ChaCha20 | You also need TLS 1.2 clients                                  |
 
 With the hybrid policies, clients that offer `X25519MLKEM768` get post-quantum key exchange with no setup, but the load balancer may choose AES-128 and ML-KEM-768, which are below the CNSA levels.
 
-To change the policy, edit `ssl_policy` in `main.tf`. The listener is updated in place.
+To change the policy, edit `ssl_policy` in `main.tf`; the hybrid opt-in is there as a comment. The listener is updated in place.
 
 ## Prerequisites
 
@@ -106,8 +106,7 @@ terraform destroy
 - ECS Fargate cluster with Container Insights
 - ECS service running 1 Quine Enterprise container (2 vCPU, 4 GB)
 - Internet-facing Application Load Balancer: HTTPS on 443, and HTTP on 80 redirecting to it
-- ACM certificate with an ECDSA P-384 key, and its Route53 validation record
-- Route53 alias record for your domain
+- ACM certificate with an ECDSA P-384 key, and Route53 records for validation and for your domain
 - Security groups for ALB and ECS tasks
 - CloudWatch log group
 - IAM roles for task execution

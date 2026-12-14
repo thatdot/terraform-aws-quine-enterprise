@@ -48,6 +48,67 @@ resource "aws_ecs_cluster_capacity_providers" "main" {
   }
 }
 
+# The Quine Enterprise container
+locals {
+  main_container_definition = {
+    name      = var.container_name
+    image     = var.container_image
+    cpu       = var.container_cpu
+    memory    = var.container_memory
+    essential = true
+
+    # Port mappings include the container port (for HTTP API) and optionally
+    # cluster ports for multi-member mode:
+    # - cluster_port (25520): Pekko/Akka remoting after cluster formation
+    # - cluster_management_port (7626): HTTP-based bootstrap contact point discovery
+    portMappings = concat(
+      [
+        {
+          containerPort = var.container_port
+          hostPort      = var.container_port
+          protocol      = "tcp"
+          name          = "http"
+        }
+      ],
+      local.is_multi_member_cluster ? [
+        {
+          containerPort = var.cluster_port
+          hostPort      = var.cluster_port
+          protocol      = "tcp"
+          name          = "cluster"
+        },
+        {
+          containerPort = var.cluster_management_port
+          hostPort      = var.cluster_management_port
+          protocol      = "tcp"
+          name          = "cluster-bootstrap"
+        }
+      ] : []
+    )
+
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        "awslogs-group"         = aws_cloudwatch_log_group.ecs.name
+        "awslogs-region"        = local.aws_region
+        "awslogs-stream-prefix" = "ecs"
+      }
+    }
+
+    environment = local.container_environment
+
+    secrets = local.container_secrets
+
+    healthCheck = {
+      command     = local.container_health_check_command
+      interval    = 30
+      timeout     = 5
+      retries     = 3
+      startPeriod = 60
+    }
+  }
+}
+
 # ECS Task Definition
 resource "aws_ecs_task_definition" "main" {
   family                   = "${var.project_name}-task"
@@ -58,65 +119,21 @@ resource "aws_ecs_task_definition" "main" {
   execution_role_arn       = aws_iam_role.ecs_task_execution_role.arn
   task_role_arn            = aws_iam_role.ecs_task_role.arn
 
-  container_definitions = jsonencode([
-    {
-      name      = var.container_name
-      image     = var.container_image
-      cpu       = var.container_cpu
-      memory    = var.container_memory
-      essential = true
+  # With cluster transport TLS, the main container reads the PEM files that an
+  # init container wrote to a shared volume. Each branch is encoded separately
+  # so that the two container lists keep their own types.
+  container_definitions = local.cluster_tls_enabled ? jsonencode([
+    merge(local.main_container_definition, local.cluster_tls_main_container_settings),
+    local.cluster_tls_init_container_definition,
+  ]) : jsonencode([local.main_container_definition])
 
-      # Port mappings include the container port (for HTTP API) and optionally
-      # cluster ports for multi-member mode:
-      # - cluster_port (25520): Pekko/Akka remoting after cluster formation
-      # - cluster_management_port (7626): HTTP-based bootstrap contact point discovery
-      portMappings = concat(
-        [
-          {
-            containerPort = var.container_port
-            hostPort      = var.container_port
-            protocol      = "tcp"
-            name          = "http"
-          }
-        ],
-        local.is_multi_member_cluster ? [
-          {
-            containerPort = var.cluster_port
-            hostPort      = var.cluster_port
-            protocol      = "tcp"
-            name          = "cluster"
-          },
-          {
-            containerPort = var.cluster_management_port
-            hostPort      = var.cluster_management_port
-            protocol      = "tcp"
-            name          = "cluster-bootstrap"
-          }
-        ] : []
-      )
-
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.ecs.name
-          "awslogs-region"        = local.aws_region
-          "awslogs-stream-prefix" = "ecs"
-        }
-      }
-
-      environment = local.container_environment
-
-      secrets = local.container_secrets
-
-      healthCheck = {
-        command     = local.container_health_check_command
-        interval    = 30
-        timeout     = 5
-        retries     = 3
-        startPeriod = 60
-      }
+  # Task-scoped volume that carries the cluster TLS files between containers
+  dynamic "volume" {
+    for_each = local.cluster_tls_enabled ? [1] : []
+    content {
+      name = local.cluster_tls_volume_name
     }
-  ])
+  }
 
   tags = merge(
     local.common_tags,
@@ -176,9 +193,11 @@ resource "aws_ecs_service" "main" {
     }
   }
 
-  # Ensure the ALB listener is created before the service
+  # Ensure the ALB listeners are created before the service. With HTTPS on, the
+  # HTTPS listener is the one that attaches the target group to the ALB.
   depends_on = [
     aws_lb_listener.http,
+    aws_lb_listener.https,
     aws_iam_role_policy_attachment.ecs_task_execution_role_policy,
     aws_iam_role_policy.ecs_task_execution_secrets
   ]

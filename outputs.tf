@@ -30,8 +30,13 @@ output "alb_zone_id" {
 }
 
 output "alb_url" {
-  description = "URL to access the application (HTTP or HTTPS based on configuration)"
-  value       = var.enable_https ? "https://${aws_lb.main.dns_name}" : "http://${aws_lb.main.dns_name}"
+  description = "URL to access the application: the domain name when one is set, otherwise the ALB's DNS name. HTTPS unless enable_https is false."
+  value       = "${var.enable_https ? "https" : "http"}://${var.domain_name != null ? var.domain_name : aws_lb.main.dns_name}"
+}
+
+output "certificate_arn" {
+  description = "ARN of the ACM certificate on the HTTPS listener (issued by the module or provided), or null when HTTPS is off"
+  value       = local.certificate_arn
 }
 
 output "target_group_arn" {
