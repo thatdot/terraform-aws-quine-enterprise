@@ -305,7 +305,7 @@ variable "certificate_arn" {
   default     = null
 
   validation {
-    condition     = var.certificate_arn == null || can(regex("^arn:aws:acm:[a-z0-9-]+:[0-9]+:certificate/", var.certificate_arn))
+    condition     = var.certificate_arn == null || can(regex("^arn:aws[a-z-]*:acm:[a-z0-9-]+:[0-9]+:certificate/", var.certificate_arn))
     error_message = "Certificate ARN must be a valid ACM certificate ARN."
   }
 }
@@ -365,7 +365,7 @@ variable "secrets_kms_key_arns" {
   nullable    = false
 
   validation {
-    condition     = alltrue([for arn in var.secrets_kms_key_arns : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/\\S+$", arn))])
+    condition     = alltrue([for arn in var.secrets_kms_key_arns : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$", arn))])
     error_message = "Each secrets_kms_key_arns entry must be the full ARN of a KMS key (arn:aws:kms:<region>:<account>:key/<id>)."
   }
 }

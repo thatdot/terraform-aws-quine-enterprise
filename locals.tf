@@ -164,6 +164,9 @@ locals {
 # Get current AWS region
 data "aws_region" "current" {}
 
+# Partition (aws, aws-us-gov, ...) for building ARNs of AWS managed policies
+data "aws_partition" "current" {}
+
 # Get default VPC (only if vpc_id is not provided)
 data "aws_vpc" "default" {
   count   = local.use_default_vpc ? 1 : 0

@@ -2,7 +2,7 @@
 # Post-Quantum TLS Example - Quine Enterprise on ECS Fargate
 # -----------------------------------------------------------------------------
 # This example is the basic deployment plus HTTPS that is hardened against
-# "record now, decrypt later" attacks:
+# "record now, decrypt later" attacks, for clients that offer ML-KEM-1024:
 # - A CNSA 2.0 listener policy: TLS 1.3 only, AES-256, and post-quantum key
 #   exchange (ML-KEM-1024)
 # - An ECDSA P-384 certificate, issued by ACM and validated through Route53

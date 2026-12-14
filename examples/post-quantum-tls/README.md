@@ -23,11 +23,11 @@ Traffic recorded today can be decrypted later, once a quantum computer can break
 
 This example favors compliance: every connection uses CNSA-approved algorithms. The cost is that common clients take the classical fallback until they support ML-KEM-1024.
 
-| Policy                                                                      | Key exchange offered                         | Ciphers          | Use when                                                  |
-| --------------------------------------------------------------------------- | -------------------------------------------- | ---------------- | --------------------------------------------------------- |
-| `ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07` (this example) | ML-KEM-1024, or classical P-384              | AES-256 only     | You must meet CNSA 2.0                                    |
-| `ELBSecurityPolicy-TLS13-1-3-PQ-2025-09`                                    | Hybrid ML-KEM-768 and ML-KEM-1024, classical | AES-128, AES-256 | You want post-quantum key exchange for most clients today |
-| `ELBSecurityPolicy-TLS13-1-2-PQ-2025-09` (the module default)               | As above                                     | AES-128, AES-256 | You also need TLS 1.2 clients                             |
+| Policy                                                                      | Key exchange offered                         | Ciphers                    | Use when                                                       |
+| --------------------------------------------------------------------------- | -------------------------------------------- | -------------------------- | -------------------------------------------------------------- |
+| `ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07` (this example) | ML-KEM-1024, or classical P-384              | AES-256 only               | You need CNSA-approved algorithms only, on the way to CNSA 2.0 |
+| `ELBSecurityPolicy-TLS13-1-3-PQ-2025-09`                                    | Hybrid ML-KEM-768 and ML-KEM-1024, classical | AES-128, AES-256, ChaCha20 | You want post-quantum key exchange for most clients today      |
+| `ELBSecurityPolicy-TLS13-1-2-PQ-2025-09` (the module default)               | As above                                     | AES-128, AES-256, ChaCha20 | You also need TLS 1.2 clients                                  |
 
 With the hybrid policies, clients that offer `X25519MLKEM768` get post-quantum key exchange with no setup, but the load balancer may choose AES-128 and ML-KEM-768, which are below the CNSA levels.
 
@@ -75,7 +75,7 @@ With OpenSSL 3.5 or later:
 
 ```bash
 openssl s_client -connect quine-enterprise.example.com:443 -groups MLKEM1024 </dev/null 2>/dev/null \
-  | grep -E 'Negotiated TLS1.3 group|Peer signature type|Cipher is|Server public key'
+  | grep -E 'Negotiated TLS1.3 group|Peer Temp Key|Peer signature type|Cipher is|Server public key'
 ```
 
 Expected:
