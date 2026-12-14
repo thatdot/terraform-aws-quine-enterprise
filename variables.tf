@@ -398,6 +398,13 @@ variable "cluster_target_size" {
   }
 }
 
+variable "enable_cluster_tls" {
+  description = "Encrypt traffic between cluster members with mutual TLS. Applies in multi-member mode (cluster_target_size > 1). The module creates a private CA and a node certificate and stores them in Secrets Manager; the private keys are also held in the Terraform state. Members with and without TLS cannot talk to each other, so changing this on a running cluster replaces every member at once."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "cluster_port" {
   description = "Port used for inter-node cluster communication (Pekko/Akka remoting after cluster formation)."
   type        = number

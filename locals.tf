@@ -72,6 +72,7 @@ locals {
     var.java_opts,
     local.config_env_override_java_opt,
     local.cluster_java_opts,
+    local.cluster_tls_java_opts,
   ]))
 
   # -----------------------------------------------------------------------------
@@ -151,10 +152,13 @@ locals {
 
   # ARNs the execution role must be able to read. A Secrets Manager valueFrom
   # may end in ':json-key:version-stage:version-id'; IAM needs the bare secret ARN.
-  container_secret_arns = distinct([
-    for secret in local.container_secrets :
-    try(regex("^arn:[^:]*:secretsmanager:[^:]*:[^:]*:secret:[^:]+", secret.valueFrom), secret.valueFrom)
-  ])
+  container_secret_arns = distinct(concat(
+    [
+      for secret in local.container_secrets :
+      try(regex("^arn:[^:]*:secretsmanager:[^:]*:[^:]*:secret:[^:]+", secret.valueFrom), secret.valueFrom)
+    ],
+    local.cluster_tls_enabled ? [local.cluster_tls_secret_arn] : []
+  ))
 }
 
 # -----------------------------------------------------------------------------
