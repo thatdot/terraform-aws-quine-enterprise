@@ -149,6 +149,7 @@ See the [examples](./examples/) directory for complete usage examples:
 
 - [Basic](./examples/basic/) - Minimal configuration using defaults
 - [Complete](./examples/complete/) - Production setup with all options
+- [Post-Quantum TLS](./examples/post-quantum-tls/) - Basic setup plus HTTPS with post-quantum key exchange and a P-384 certificate
 
 ## Inputs
 
