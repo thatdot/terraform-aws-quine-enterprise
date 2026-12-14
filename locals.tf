@@ -73,6 +73,7 @@ locals {
     local.config_env_override_java_opt,
     local.cluster_java_opts,
     local.cluster_tls_java_opts,
+    local.cluster_tls_named_groups_java_opt,
   ]))
 
   # -----------------------------------------------------------------------------

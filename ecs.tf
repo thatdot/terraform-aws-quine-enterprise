@@ -193,9 +193,11 @@ resource "aws_ecs_service" "main" {
     }
   }
 
-  # Ensure the ALB listener is created before the service
+  # Ensure the ALB listeners are created before the service. With HTTPS on, the
+  # HTTPS listener is the one that attaches the target group to the ALB.
   depends_on = [
     aws_lb_listener.http,
+    aws_lb_listener.https,
     aws_iam_role_policy_attachment.ecs_task_execution_role_policy,
     aws_iam_role_policy.ecs_task_execution_secrets
   ]
