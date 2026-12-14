@@ -3,7 +3,8 @@
 # -----------------------------------------------------------------------------
 # This example is the basic deployment plus HTTPS that is hardened against
 # "record now, decrypt later" attacks:
-# - A TLS 1.3-only listener policy with hybrid post-quantum key exchange (ML-KEM)
+# - A CNSA 2.0 listener policy: TLS 1.3 only, AES-256, and post-quantum key
+#   exchange (ML-KEM-1024)
 # - An ECDSA P-384 certificate, issued by ACM and validated through Route53
 #
 # It covers the connection from clients to the load balancer. See README.md
@@ -101,10 +102,11 @@ module "quine_enterprise" {
   # Additional JVM options (non-secret settings only)
   java_opts = var.java_opts
 
-  # HTTPS with post-quantum key exchange, TLS 1.3 only. Port 80 redirects to 443.
+  # HTTPS with the CNSA 2.0 policy: TLS 1.3 only, AES-256, and ML-KEM-1024 key
+  # exchange with P-384 as the fallback. Port 80 redirects to 443.
   enable_https    = true
   certificate_arn = aws_acm_certificate_validation.this.certificate_arn
-  ssl_policy      = "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"
+  ssl_policy      = "ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07"
 
   # All other values use the module defaults:
   # - Uses default VPC and subnets

@@ -71,4 +71,4 @@ terraform destroy
 
 See the [complete example](../complete/) for HTTPS, custom domains, and advanced configuration.
 
-See the [post-quantum TLS example](../post-quantum-tls/) for this deployment plus HTTPS with post-quantum key exchange.
+See the [post-quantum TLS example](../post-quantum-tls/) for this deployment plus HTTPS under a CNSA 2.0 policy with post-quantum key exchange.
