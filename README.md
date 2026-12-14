@@ -149,7 +149,7 @@ See the [examples](./examples/) directory for complete usage examples:
 
 - [Basic](./examples/basic/) - Minimal configuration using defaults
 - [Complete](./examples/complete/) - Production setup with all options
-- [Post-Quantum TLS](./examples/post-quantum-tls/) - Basic setup plus HTTPS with post-quantum key exchange and a P-384 certificate
+- [Post-Quantum TLS](./examples/post-quantum-tls/) - Basic setup plus HTTPS under a CNSA 2.0 policy with post-quantum key exchange and a P-384 certificate
 
 ## Inputs
 
@@ -231,11 +231,12 @@ See the [examples](./examples/) directory for complete usage examples:
 
 ### Security
 
-| Name                                    | Description                                | Type           | Default         |
-| --------------------------------------- | ------------------------------------------ | -------------- | --------------- |
-| `alb_ingress_cidr_blocks`               | CIDR blocks allowed to access ALB          | `list(string)` | `["0.0.0.0/0"]` |
-| `additional_task_role_policy_arns`      | Additional IAM policies for task role      | `list(string)` | `[]`            |
-| `additional_execution_role_policy_arns` | Additional IAM policies for execution role | `list(string)` | `[]`            |
+| Name                                    | Description                                                                                                 | Type           | Default         |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------- | --------------- |
+| `alb_ingress_cidr_blocks`               | CIDR blocks allowed to access ALB                                                                           | `list(string)` | `["0.0.0.0/0"]` |
+| `additional_task_role_policy_arns`      | Additional IAM policies for task role                                                                       | `list(string)` | `[]`            |
+| `additional_execution_role_policy_arns` | Additional IAM policies for execution role                                                                  | `list(string)` | `[]`            |
+| `secrets_kms_key_arns`                  | KMS keys the execution role may decrypt secrets with (empty: any key, through Secrets Manager and SSM only) | `list(string)` | `[]`            |
 
 ### Quine Enterprise Cluster
 

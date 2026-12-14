@@ -69,9 +69,11 @@ resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
         Resource = local.container_secret_arns
       },
       {
+        # Any key by default, limited to use through Secrets Manager and SSM.
+        # Set secrets_kms_key_arns to limit it to specific keys.
         Effect   = "Allow"
         Action   = ["kms:Decrypt"]
-        Resource = "*"
+        Resource = length(var.secrets_kms_key_arns) > 0 ? var.secrets_kms_key_arns : ["*"]
         Condition = {
           StringEquals = {
             "kms:ViaService" = [

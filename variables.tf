@@ -358,6 +358,18 @@ variable "additional_execution_role_policy_arns" {
   default     = []
 }
 
+variable "secrets_kms_key_arns" {
+  description = "ARNs of the customer managed KMS keys that encrypt the license key and container secrets. When set, the execution role may decrypt with these keys only. When empty, it may decrypt with any key, but only through Secrets Manager and SSM. Secrets under the AWS managed keys need no entry."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for arn in var.secrets_kms_key_arns : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/\\S+$", arn))])
+    error_message = "Each secrets_kms_key_arns entry must be the full ARN of a KMS key (arn:aws:kms:<region>:<account>:key/<id>)."
+  }
+}
+
 # -----------------------------------------------------------------------------
 # Quine Enterprise Cluster Configuration
 # -----------------------------------------------------------------------------
