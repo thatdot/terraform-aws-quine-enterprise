@@ -15,4 +15,7 @@ module "quine_enterprise" {
   project_name           = "qe-inline-secret"
   container_image        = var.container_image
   license_key_secret_arn = aws_secretsmanager_secret.license.arn
+
+  domain_name    = "quine-enterprise.example.com"
+  hosted_zone_id = "Z0123456789ABCDEFGHIJ"
 }
