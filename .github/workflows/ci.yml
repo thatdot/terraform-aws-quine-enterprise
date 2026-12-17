@@ -1,11 +1,12 @@
 # Validates the module works with AWS
-# Runs plan, apply, verify, and destroy on every PR, merge to main, and daily schedule
+# Runs plan, apply, verify, and destroy on every merge to main and on a daily schedule.
+# It does not run on pull requests: the CI role accepts only runs on main, so that code
+# nobody has reviewed cannot deploy with it. Pull requests get the Terraform Validate
+# workflow, which needs no AWS access.
 name: CI
 
 on:
   push:
-    branches: [main]
-  pull_request:
     branches: [main]
   schedule:
     # Daily at 3 AM UTC
@@ -16,7 +17,7 @@ permissions:
   contents: read
 
 # Prevent concurrent runs from conflicting on Terraform state
-# Static group ensures only one run at a time across all PRs/branches
+# Static group ensures only one run at a time
 concurrency:
   group: terraform-ci
   cancel-in-progress: false
@@ -202,7 +203,7 @@ jobs:
         run: terraform destroy -auto-approve -input=false
 
       - name: Notify Slack on Failure
-        if: failure() && github.event_name != 'pull_request'
+        if: failure()
         uses: slackapi/slack-github-action@v4.0.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
