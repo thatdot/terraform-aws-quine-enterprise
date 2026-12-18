@@ -405,6 +405,13 @@ variable "cluster_target_size" {
   }
 }
 
+variable "enable_backend_tls" {
+  description = "Encrypt traffic from the load balancer to the Quine Enterprise container. Applies when enable_https is true. Each task creates its own self-signed ECDSA P-384 certificate at start, and Quine Enterprise serves HTTPS on container_port with TLS 1.3, AES-256-GCM and P-384 key exchange only. Those three limits are JVM-wide (https.protocols, https.cipherSuites, jdk.tls.namedGroups), so they also apply to outbound TLS connections the JVM makes with its default settings; set any of them in java_opts to override it. The container health check moves to plain HTTP on 127.0.0.1:8081, which serves the liveness and readiness endpoints only, so health_check_path must be one of those."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "enable_cluster_tls" {
   description = "Encrypt traffic between cluster members with mutual TLS. Applies in multi-member mode (cluster_target_size > 1). The module creates a private CA and a node certificate and stores them in Secrets Manager; the private keys are also held in the Terraform state. Members with and without TLS cannot talk to each other: before changing this on a running cluster, stop every member (set the service desired count to 0)."
   type        = bool
