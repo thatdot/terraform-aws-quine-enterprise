@@ -37,13 +37,6 @@ locals {
     "-Dpekko.remote.artery.ssl.rotating-keys-engine.enabled-algorithms.0=TLS_AES_256_GCM_SHA384",
   ]) : ""
 
-  # Prefer P-384 key exchange. This is a JVM-wide setting, so it is left alone
-  # when the caller sets it through java_opts.
-  cluster_tls_named_groups_java_opt = (
-    local.cluster_tls_enabled && !strcontains(var.java_opts, "jdk.tls.namedGroups")
-    ? "-Djdk.tls.namedGroups=secp384r1,secp256r1,x25519" : ""
-  )
-
   # Writes each PEM from its environment variable to the shared volume, using
   # bash builtins only: the container images ship few other tools.
   cluster_tls_init_script = join(" && ", [

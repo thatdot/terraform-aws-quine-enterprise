@@ -109,6 +109,32 @@ locals {
   }
 }
 
+# The task's containers: Quine Enterprise, plus an init container for each TLS
+# feature that is on
+locals {
+  # Mounts and start-up dependencies that the init containers add to the Quine
+  # Enterprise container. A key is left out when its list is empty, so that a
+  # task without init containers keeps the plain container definition.
+  main_container_init_settings = {
+    for key, value in {
+      mountPoints = concat(
+        local.cluster_tls_enabled ? local.cluster_tls_main_container_settings.mountPoints : [],
+        local.backend_tls_enabled ? local.backend_tls_main_container_settings.mountPoints : [],
+      )
+      dependsOn = concat(
+        local.cluster_tls_enabled ? local.cluster_tls_main_container_settings.dependsOn : [],
+        local.backend_tls_enabled ? local.backend_tls_main_container_settings.dependsOn : [],
+      )
+    } : key => value if length(value) > 0
+  }
+
+  container_definitions = concat(
+    [merge(local.main_container_definition, local.main_container_init_settings)],
+    local.cluster_tls_enabled ? [local.cluster_tls_init_container_definition] : [],
+    local.backend_tls_enabled ? [local.backend_tls_init_container_definition] : [],
+  )
+}
+
 # ECS Task Definition
 resource "aws_ecs_task_definition" "main" {
   family                   = "${var.project_name}-task"
@@ -119,19 +145,18 @@ resource "aws_ecs_task_definition" "main" {
   execution_role_arn       = aws_iam_role.ecs_task_execution_role.arn
   task_role_arn            = aws_iam_role.ecs_task_role.arn
 
-  # With cluster transport TLS, the main container reads the PEM files that an
-  # init container wrote to a shared volume. Each branch is encoded separately
-  # so that the two container lists keep their own types.
-  container_definitions = local.cluster_tls_enabled ? jsonencode([
-    merge(local.main_container_definition, local.cluster_tls_main_container_settings),
-    local.cluster_tls_init_container_definition,
-  ]) : jsonencode([local.main_container_definition])
+  # With cluster transport TLS or backend TLS, the main container reads files
+  # that an init container wrote to a shared volume.
+  container_definitions = jsonencode(local.container_definitions)
 
-  # Task-scoped volume that carries the cluster TLS files between containers
+  # Task-scoped volumes that carry the TLS files between containers
   dynamic "volume" {
-    for_each = local.cluster_tls_enabled ? [1] : []
+    for_each = concat(
+      local.cluster_tls_enabled ? [local.cluster_tls_volume_name] : [],
+      local.backend_tls_enabled ? [local.backend_tls_volume_name] : [],
+    )
     content {
-      name = local.cluster_tls_volume_name
+      name = volume.value
     }
   }
 
@@ -146,6 +171,11 @@ resource "aws_ecs_task_definition" "main" {
     precondition {
       condition     = length(distinct(local.container_variable_names)) == length(local.container_variable_names)
       error_message = "Container environment variable and secret names must be unique, including the ones the module sets itself (such as JDK_JAVA_OPTIONS). Pass JVM options through java_opts and the license key through license_key_secret_arn."
+    }
+
+    precondition {
+      condition     = !local.backend_tls_enabled || !contains([var.container_port, var.cluster_port, var.cluster_management_port], local.backend_tls_health_port)
+      error_message = "With backend TLS on, port 8081 is used for the container health check. Choose another container_port, cluster_port or cluster_management_port, or set enable_backend_tls = false."
     }
   }
 }

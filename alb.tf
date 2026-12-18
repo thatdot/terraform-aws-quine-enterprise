@@ -25,9 +25,11 @@ resource "aws_lb" "main" {
 
 # Target Group
 resource "aws_lb_target_group" "main" {
-  name        = "${var.project_name}-tg"
+  # The name changes with the protocol, because a change of protocol replaces
+  # the target group and the new one is created before the old one is destroyed.
+  name        = local.backend_tls_enabled ? "${var.project_name}-tls" : "${var.project_name}-tg"
   port        = var.container_port
-  protocol    = "HTTP"
+  protocol    = local.backend_tls_enabled ? "HTTPS" : "HTTP"
   vpc_id      = local.vpc_id
   target_type = "ip"
 
@@ -38,7 +40,7 @@ resource "aws_lb_target_group" "main" {
     timeout             = var.health_check_timeout
     interval            = var.health_check_interval
     path                = var.health_check_path
-    protocol            = "HTTP"
+    protocol            = local.backend_tls_enabled ? "HTTPS" : "HTTP"
     matcher             = "200-299"
   }
 
