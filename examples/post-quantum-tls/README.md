@@ -34,6 +34,20 @@ With the CNSA 2.0 policy, a client gets post-quantum key exchange only if it off
 
 To change the policy, edit `ssl_policy` in `main.tf`. The listener is updated in place.
 
+## CNSA Level
+
+This example does not meet CNSA 1.0. It puts post-quantum key exchange for today's clients first.
+
+| Hop                                              | CNSA level                                                                                                                        |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Key exchange and cipher, client to load balancer | Below CNSA 1.0: the policy allows AES-128 and X25519. A client can still ask for the CNSA-level `SecP384r1MLKEM1024` with AES-256 |
+| Certificate                                      | CNSA 1.0: ECDSA P-384                                                                                                             |
+| Load balancer to container                       | Not encrypted: HTTP inside the VPC                                                                                                |
+
+For CNSA 1.0 or better between clients and the load balancer, set `ssl_policy` to `ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07`. The hop to the container stays unencrypted either way.
+
+See [CNSA Level](../../README.md#cnsa-level) in the module README for what each setting gives.
+
 ## Prerequisites
 
 - AWS CLI configured with credentials

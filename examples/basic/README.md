@@ -67,6 +67,12 @@ terraform destroy
 | ecs_service_name     | ECS service name                 |
 | cloudwatch_log_group | CloudWatch log group name        |
 
+## CNSA Level
+
+This example does not meet CNSA 1.0. It has no HTTPS: every hop is plain HTTP or TCP, from the client to the container.
+
+See [CNSA Level](../../README.md#cnsa-level) in the module README for what each setting gives.
+
 ## Next Steps
 
 See the [complete example](../complete/) for HTTPS, custom domains, and advanced configuration.

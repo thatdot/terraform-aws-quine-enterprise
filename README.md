@@ -128,6 +128,25 @@ Two things follow from ECS fetching the secret at task start:
 
 **Do not pass the license key through `java_opts` or `container_environment`.** Both are stored in plain text in the ECS task definition, and the JVM prints the full `JDK_JAVA_OPTIONS` value to the log every time the container starts.
 
+## CNSA Level
+
+CNSA is the NSA's suite of approved algorithms. CNSA 1.0 is the classical set: P-384, SHA-384, AES-256, and RSA 3072 or larger. CNSA 2.0 adds the post-quantum algorithms ML-KEM-1024 and ML-DSA-87.
+
+The defaults of this version do not meet CNSA 1.0. This is what each setting gives, hop by hop:
+
+| Hop                        | Setting                                                                                            | CNSA level                                                                                                                                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client to load balancer    | `enable_https = false` (the default)                                                               | Not encrypted                                                                                                                                                                                   |
+| Client to load balancer    | `enable_https = true`, default `ssl_policy`                                                        | Below CNSA 1.0. Clients that offer hybrid ML-KEM get post-quantum key exchange, but the policy also allows TLS 1.2, AES-128 and X25519                                                          |
+| Client to load balancer    | `enable_https = true`, `ssl_policy = "ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07"` | CNSA 1.0 at minimum: TLS 1.3, AES-256-GCM and P-384 only. CNSA 2.0 key exchange (ML-KEM-1024) for clients that offer it                                                                         |
+| Certificate                | The certificate you pass as `certificate_arn`                                                      | CNSA 1.0 with an ECDSA P-384 key, or RSA 3072 or larger. ACM issues RSA 2048 unless told otherwise, which is below CNSA 1.0. Never CNSA 2.0: a load balancer cannot serve an ML-DSA certificate |
+| Load balancer to container | Always                                                                                             | Not encrypted: HTTP inside the VPC                                                                                                                                                              |
+| Between cluster members    | Always                                                                                             | Not encrypted: plain TCP inside the VPC                                                                                                                                                         |
+
+The highest level this version reaches is CNSA 1.0 or better between clients and the load balancer: set `enable_https`, pass a P-384 certificate, and set the CNSA policy above. The other hops stay unencrypted, so the deployment as a whole does not meet CNSA 1.0.
+
+Most browsers today offer the hybrid `X25519MLKEM768` and not ML-KEM-1024. Under the CNSA policy they connect with classical P-384. Under the default policy they get post-quantum key exchange. The [post-quantum TLS example](./examples/post-quantum-tls/) compares the two.
+
 ## Requirements
 
 | Name      | Version       |
