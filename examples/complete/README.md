@@ -65,6 +65,17 @@ See `terraform.tfvars.example` for all available options including:
 
 **Option 2: Bring Your Own Certificate** - Provide `certificate_arn` for an existing ACM certificate.
 
+## CNSA Level
+
+This example does not meet CNSA 1.0.
+
+- **Client to load balancer:** below CNSA 1.0. With HTTPS on, the default policy gives post-quantum key exchange to clients that offer hybrid ML-KEM, but it also allows TLS 1.2, AES-128 and X25519.
+- **Certificate:** below CNSA 1.0 when this example creates it, because ACM issues an RSA 2048 key. Pass a P-384 certificate as `certificate_arn` for CNSA 1.0.
+- **Load balancer to container:** not encrypted. It is HTTP inside the VPC.
+- **Between cluster members:** not encrypted. This example runs 3 members, over plain TCP inside the VPC.
+
+See [CNSA Level](../../README.md#cnsa-level) in the module README for what each setting gives.
+
 ## Cleanup
 
 ```bash

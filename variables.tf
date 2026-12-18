@@ -305,7 +305,7 @@ variable "certificate_arn" {
   default     = null
 
   validation {
-    condition     = var.certificate_arn == null || can(regex("^arn:aws:acm:[a-z0-9-]+:[0-9]+:certificate/", var.certificate_arn))
+    condition     = var.certificate_arn == null || can(regex("^arn:aws[a-z-]*:acm:[a-z0-9-]+:[0-9]+:certificate/", var.certificate_arn))
     error_message = "Certificate ARN must be a valid ACM certificate ARN."
   }
 }
@@ -313,7 +313,7 @@ variable "certificate_arn" {
 variable "ssl_policy" {
   description = "SSL policy for the HTTPS listener."
   type        = string
-  default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  default     = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
 }
 
 # -----------------------------------------------------------------------------
@@ -356,6 +356,18 @@ variable "additional_execution_role_policy_arns" {
   description = "List of additional IAM policy ARNs to attach to the ECS task execution role."
   type        = list(string)
   default     = []
+}
+
+variable "secrets_kms_key_arns" {
+  description = "ARNs of the customer managed KMS keys that encrypt the license key and container secrets. When set, the execution role may decrypt with these keys only. When empty, it may decrypt with any key, but only through Secrets Manager and SSM. Secrets under the AWS managed keys need no entry."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for arn in var.secrets_kms_key_arns : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+$", arn))])
+    error_message = "Each secrets_kms_key_arns entry must be the full ARN of a KMS key (arn:aws:kms:<region>:<account>:key/<id>)."
+  }
 }
 
 # -----------------------------------------------------------------------------
