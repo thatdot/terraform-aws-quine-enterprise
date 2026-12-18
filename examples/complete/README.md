@@ -68,6 +68,14 @@ HTTPS is on by default, under a CNSA 2.0 TLS policy.
 
 **TLS policy** - Clients that offer only X25519, or only TLS 1.2, cannot connect under the default policy. Set `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"` for those.
 
+## CNSA Level
+
+With its default settings, this example uses CNSA 1.0 algorithms on every hop: between clients and the load balancer, from the load balancer to the containers and between its 3 cluster members. Clients that offer ML-KEM-1024 get CNSA 2.0 key exchange.
+
+If you pass your own certificate, its key decides the level of the certificate: CNSA 1.0 needs ECDSA P-384, or RSA 3072 or larger.
+
+See [CNSA Level](../../README.md#cnsa-level) in the module README for each hop, the limits, and the settings that lower the level.
+
 ## Cleanup
 
 ```bash

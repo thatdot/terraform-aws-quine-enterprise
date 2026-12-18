@@ -73,9 +73,9 @@ terraform destroy
 
 ## CNSA Level
 
-This example does not meet CNSA 1.0. It has no HTTPS: every hop is plain HTTP or TCP, from the client to the container.
+This example uses the module's defaults: CNSA 1.0 algorithms on every hop, and CNSA 2.0 key exchange (ML-KEM-1024) between clients and the load balancer for clients that offer it.
 
-See [CNSA Level](../../README.md#cnsa-level) in the module README for what each setting gives.
+See [CNSA Level](../../README.md#cnsa-level) in the module README for each hop, the limits, and the settings that lower the level.
 
 ## Next Steps
 
