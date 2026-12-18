@@ -23,7 +23,7 @@ mock_provider "aws" {
 
 variables {
   project_name    = "qe-test"
-  container_image = "thatdot/quine-enterprise:2.2.2"
+  container_image = "thatdot/quine-enterprise:2.2.3"
 }
 
 run "defaults" {
