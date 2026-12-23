@@ -8,6 +8,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_data "aws_partition" {
+    defaults = {
+      partition = "aws"
+    }
+  }
+
   mock_data "aws_vpc" {
     defaults = {
       id = "vpc-12345678"
@@ -148,3 +154,72 @@ run "license_secret_created_in_same_configuration" {
     source = "./tests/fixtures/inline_secret"
   }
 }
+
+run "https_listener_defaults_to_post_quantum_policy" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    enable_https           = true
+    certificate_arn        = "arn:aws:acm:us-west-2:123456789012:certificate/12345678-1234-1234-1234-123456789012"
+  }
+
+  assert {
+    condition     = aws_lb_listener.https[0].ssl_policy == "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
+    error_message = "The HTTPS listener should default to the post-quantum TLS 1.2+ policy."
+  }
+}
+
+run "kms_decrypt_defaults_to_any_key_through_secrets_services" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[1].Resource == ["*"]
+    error_message = "Without secrets_kms_key_arns, kms:Decrypt should keep its existing scope."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[1].Condition.StringEquals["kms:ViaService"] == [
+      "secretsmanager.us-west-2.amazonaws.com",
+      "ssm.us-west-2.amazonaws.com",
+    ]
+    error_message = "kms:Decrypt must stay limited to use through Secrets Manager and SSM."
+  }
+}
+
+run "kms_decrypt_is_limited_to_the_given_keys" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    secrets_kms_key_arns   = ["arn:aws:kms:us-west-2:123456789012:key/11111111-2222-3333-4444-555555555555"]
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[1].Resource == ["arn:aws:kms:us-west-2:123456789012:key/11111111-2222-3333-4444-555555555555"]
+    error_message = "With secrets_kms_key_arns set, kms:Decrypt should be granted on those keys only."
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[1].Condition.StringEquals["kms:ViaService"]) == 2
+    error_message = "kms:Decrypt must stay limited to use through Secrets Manager and SSM."
+  }
+}
+
+run "rejects_malformed_kms_key_arns" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    secrets_kms_key_arns   = ["alias/my-key"]
+  }
+
+  expect_failures = [
+    var.secrets_kms_key_arns,
+  ]
+}
+

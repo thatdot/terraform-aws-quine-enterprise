@@ -41,7 +41,7 @@ resource "aws_iam_role" "ecs_task_execution_role" {
 # Attach the AWS managed policy for ECS task execution
 resource "aws_iam_role_policy_attachment" "ecs_task_execution_role_policy" {
   role       = aws_iam_role.ecs_task_execution_role.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
 # Attach additional execution role policies if provided
@@ -69,9 +69,11 @@ resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
         Resource = local.container_secret_arns
       },
       {
+        # Any key by default, limited to use through Secrets Manager and SSM.
+        # Set secrets_kms_key_arns to limit it to specific keys.
         Effect   = "Allow"
         Action   = ["kms:Decrypt"]
-        Resource = "*"
+        Resource = length(var.secrets_kms_key_arns) > 0 ? var.secrets_kms_key_arns : ["*"]
         Condition = {
           StringEquals = {
             "kms:ViaService" = [

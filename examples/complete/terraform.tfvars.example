@@ -96,14 +96,14 @@ internal_alb      = false  # Set true for internal-only access
 # enable_https   = true
 # domain_name    = "quine.example.com"
 # hosted_zone_id = "Z0123456789ABCDEFGHIJ"
-# ssl_policy     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+# ssl_policy     = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
 #
 # Option 2: Use an existing ACM certificate
 # Use this if you already have a certificate or need more control
 #
 # enable_https    = true
 # certificate_arn = "arn:aws:acm:us-west-2:123456789012:certificate/12345678-1234-1234-1234-123456789012"
-# ssl_policy      = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+# ssl_policy      = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
 
 # -----------------------------------------------------------------------------
 # Logging Configuration
