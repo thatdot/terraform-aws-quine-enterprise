@@ -48,6 +48,93 @@ resource "aws_ecs_cluster_capacity_providers" "main" {
   }
 }
 
+# The Quine Enterprise container
+locals {
+  main_container_definition = {
+    name      = var.container_name
+    image     = var.container_image
+    cpu       = var.container_cpu
+    memory    = var.container_memory
+    essential = true
+
+    # Port mappings include the container port (for HTTP API) and optionally
+    # cluster ports for multi-member mode:
+    # - cluster_port (25520): Pekko/Akka remoting after cluster formation
+    # - cluster_management_port (7626): HTTP-based bootstrap contact point discovery
+    portMappings = concat(
+      [
+        {
+          containerPort = var.container_port
+          hostPort      = var.container_port
+          protocol      = "tcp"
+          name          = "http"
+        }
+      ],
+      local.is_multi_member_cluster ? [
+        {
+          containerPort = var.cluster_port
+          hostPort      = var.cluster_port
+          protocol      = "tcp"
+          name          = "cluster"
+        },
+        {
+          containerPort = var.cluster_management_port
+          hostPort      = var.cluster_management_port
+          protocol      = "tcp"
+          name          = "cluster-bootstrap"
+        }
+      ] : []
+    )
+
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        "awslogs-group"         = aws_cloudwatch_log_group.ecs.name
+        "awslogs-region"        = local.aws_region
+        "awslogs-stream-prefix" = "ecs"
+      }
+    }
+
+    environment = local.container_environment
+
+    secrets = local.container_secrets
+
+    healthCheck = {
+      command     = local.container_health_check_command
+      interval    = 30
+      timeout     = 5
+      retries     = 3
+      startPeriod = 60
+    }
+  }
+}
+
+# The task's containers: Quine Enterprise, plus an init container for each TLS
+# feature that is on
+locals {
+  # Mounts and start-up dependencies that the init containers add to the Quine
+  # Enterprise container. A key is left out when its list is empty, so that a
+  # task without init containers keeps the plain container definition.
+  main_container_init_settings = {
+    for key, value in {
+      mountPoints = concat(
+        local.cluster_tls_enabled ? local.cluster_tls_main_container_settings.mountPoints : [],
+        local.backend_tls_enabled ? local.backend_tls_main_container_settings.mountPoints : [],
+      )
+      dependsOn = concat(
+        local.cluster_tls_enabled ? local.cluster_tls_main_container_settings.dependsOn : [],
+        local.backend_tls_enabled ? local.backend_tls_main_container_settings.dependsOn : [],
+      )
+    } : key => value if length(value) > 0
+  }
+
+  container_definitions = concat(
+    [merge(local.main_container_definition, local.main_container_init_settings)],
+    local.cluster_tls_enabled ? [local.cluster_tls_init_container_definition] : [],
+    local.backend_tls_enabled ? [local.backend_tls_init_container_definition] : [],
+  )
+}
+
 # ECS Task Definition
 resource "aws_ecs_task_definition" "main" {
   family                   = "${var.project_name}-task"
@@ -58,65 +145,20 @@ resource "aws_ecs_task_definition" "main" {
   execution_role_arn       = aws_iam_role.ecs_task_execution_role.arn
   task_role_arn            = aws_iam_role.ecs_task_role.arn
 
-  container_definitions = jsonencode([
-    {
-      name      = var.container_name
-      image     = var.container_image
-      cpu       = var.container_cpu
-      memory    = var.container_memory
-      essential = true
+  # With cluster transport TLS or backend TLS, the main container reads files
+  # that an init container wrote to a shared volume.
+  container_definitions = jsonencode(local.container_definitions)
 
-      # Port mappings include the container port (for HTTP API) and optionally
-      # cluster ports for multi-member mode:
-      # - cluster_port (25520): Pekko/Akka remoting after cluster formation
-      # - cluster_management_port (7626): HTTP-based bootstrap contact point discovery
-      portMappings = concat(
-        [
-          {
-            containerPort = var.container_port
-            hostPort      = var.container_port
-            protocol      = "tcp"
-            name          = "http"
-          }
-        ],
-        local.is_multi_member_cluster ? [
-          {
-            containerPort = var.cluster_port
-            hostPort      = var.cluster_port
-            protocol      = "tcp"
-            name          = "cluster"
-          },
-          {
-            containerPort = var.cluster_management_port
-            hostPort      = var.cluster_management_port
-            protocol      = "tcp"
-            name          = "cluster-bootstrap"
-          }
-        ] : []
-      )
-
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.ecs.name
-          "awslogs-region"        = local.aws_region
-          "awslogs-stream-prefix" = "ecs"
-        }
-      }
-
-      environment = local.container_environment
-
-      secrets = local.container_secrets
-
-      healthCheck = {
-        command     = local.container_health_check_command
-        interval    = 30
-        timeout     = 5
-        retries     = 3
-        startPeriod = 60
-      }
+  # Task-scoped volumes that carry the TLS files between containers
+  dynamic "volume" {
+    for_each = concat(
+      local.cluster_tls_enabled ? [local.cluster_tls_volume_name] : [],
+      local.backend_tls_enabled ? [local.backend_tls_volume_name] : [],
+    )
+    content {
+      name = volume.value
     }
-  ])
+  }
 
   tags = merge(
     local.common_tags,
@@ -129,6 +171,11 @@ resource "aws_ecs_task_definition" "main" {
     precondition {
       condition     = length(distinct(local.container_variable_names)) == length(local.container_variable_names)
       error_message = "Container environment variable and secret names must be unique, including the ones the module sets itself (such as JDK_JAVA_OPTIONS). Pass JVM options through java_opts and the license key through license_key_secret_arn."
+    }
+
+    precondition {
+      condition     = !local.backend_tls_enabled || !contains([var.container_port, var.cluster_port, var.cluster_management_port], local.backend_tls_health_port)
+      error_message = "With backend TLS on, port 8081 is used for the container health check. Choose another container_port, cluster_port or cluster_management_port, or set enable_backend_tls = false."
     }
   }
 }
@@ -176,9 +223,11 @@ resource "aws_ecs_service" "main" {
     }
   }
 
-  # Ensure the ALB listener is created before the service
+  # Ensure the ALB listeners are created before the service. With HTTPS on, the
+  # HTTPS listener is the one that attaches the target group to the ALB.
   depends_on = [
     aws_lb_listener.http,
+    aws_lb_listener.https,
     aws_iam_role_policy_attachment.ecs_task_execution_role_policy,
     aws_iam_role_policy.ecs_task_execution_secrets
   ]

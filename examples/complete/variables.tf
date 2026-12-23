@@ -192,31 +192,31 @@ variable "enable_deletion_protection" {
 # -----------------------------------------------------------------------------
 
 variable "enable_https" {
-  description = "Enable HTTPS. When enabled, requires either certificate_arn OR domain_name + hosted_zone_id"
+  description = "Serve HTTPS (on by default). Requires either domain_name + hosted_zone_id, or certificate_arn"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "certificate_arn" {
-  description = "ACM certificate ARN for HTTPS. If not provided and enable_https is true, a certificate will be created using domain_name"
+  description = "ARN of an existing ACM certificate. If not provided, the module issues an ECDSA P-384 certificate for domain_name"
   type        = string
   default     = null
 }
 
 variable "ssl_policy" {
-  description = "SSL policy for HTTPS"
+  description = "TLS security policy for HTTPS. The default is a CNSA 2.0 policy; set ELBSecurityPolicy-TLS13-1-2-PQ-2025-09 if clients need TLS 1.2 or offer only X25519"
   type        = string
-  default     = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
+  default     = "ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07"
 }
 
 variable "domain_name" {
-  description = "Domain name for the Quine service (e.g., quine.example.com). Required if enable_https is true and certificate_arn is not provided"
+  description = "Domain name for the deployment (e.g., quine-enterprise.example.com). Required unless certificate_arn is provided or enable_https is false"
   type        = string
   default     = null
 }
 
 variable "hosted_zone_id" {
-  description = "Route53 hosted zone ID where the domain is managed. Required if domain_name is provided"
+  description = "Route53 hosted zone ID where the domain is managed. Required with domain_name unless certificate_arn is provided"
   type        = string
   default     = null
 }

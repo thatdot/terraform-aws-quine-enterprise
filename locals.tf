@@ -72,7 +72,20 @@ locals {
     var.java_opts,
     local.config_env_override_java_opt,
     local.cluster_java_opts,
+    local.cluster_tls_java_opts,
+    local.backend_tls_java_opts,
+    local.named_groups_java_opt,
   ]))
+
+  # Key exchange groups for the JVM's TLS. This is a JVM-wide setting, so it is
+  # left alone when the caller sets it through java_opts. Backend TLS allows
+  # P-384 only, which is what keeps that hop at the CNSA 1.0 level. Cluster
+  # TLS alone prefers P-384.
+  named_groups_java_opt = (
+    strcontains(var.java_opts, "jdk.tls.namedGroups") ? "" :
+    local.backend_tls_enabled ? "-Djdk.tls.namedGroups=secp384r1" :
+    local.cluster_tls_enabled ? "-Djdk.tls.namedGroups=secp384r1,secp256r1,x25519" : ""
+  )
 
   # -----------------------------------------------------------------------------
   # Container Environment Variables
@@ -130,14 +143,15 @@ locals {
   # onward, no curl or wget, so the check cannot depend on an HTTP client. The
   # port and path are passed as arguments ($1, $2) so that a path containing
   # '%' or quotes cannot alter the script. The request mirrors the image's own
-  # HEALTHCHECK, which ECS does not run.
+  # HEALTHCHECK, which ECS does not run. With backend TLS the container port
+  # speaks HTTPS, which bash cannot, so the check uses the plain health port.
   container_health_check_command = [
     "CMD",
     "/bin/bash",
     "-c",
     "exec 3<>\"/dev/tcp/127.0.0.1/$1\" && printf 'GET %s HTTP/1.0\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' \"$2\" >&3 && read -r _ code _ <&3 && code=$${code%$'\\r'} && [[ $code == 2[0-9][0-9] ]]",
     "healthcheck",
-    tostring(var.container_port),
+    tostring(local.backend_tls_enabled ? local.backend_tls_health_port : var.container_port),
     var.health_check_path,
   ]
 
@@ -151,10 +165,13 @@ locals {
 
   # ARNs the execution role must be able to read. A Secrets Manager valueFrom
   # may end in ':json-key:version-stage:version-id'; IAM needs the bare secret ARN.
-  container_secret_arns = distinct([
-    for secret in local.container_secrets :
-    try(regex("^arn:[^:]*:secretsmanager:[^:]*:[^:]*:secret:[^:]+", secret.valueFrom), secret.valueFrom)
-  ])
+  container_secret_arns = distinct(concat(
+    [
+      for secret in local.container_secrets :
+      try(regex("^arn:[^:]*:secretsmanager:[^:]*:[^:]*:secret:[^:]+", secret.valueFrom), secret.valueFrom)
+    ],
+    local.cluster_tls_enabled ? [local.cluster_tls_secret_arn] : []
+  ))
 }
 
 # -----------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 # Application Load Balancer
 # -----------------------------------------------------------------------------
 # This file defines the ALB, target group, and listeners.
-# Supports both HTTP and optional HTTPS with ACM certificates.
+# HTTPS is on by default, with HTTP redirected to it. See acm.tf for the certificate.
 # -----------------------------------------------------------------------------
 
 # Application Load Balancer
@@ -25,9 +25,11 @@ resource "aws_lb" "main" {
 
 # Target Group
 resource "aws_lb_target_group" "main" {
-  name        = "${var.project_name}-tg"
+  # The name changes with the protocol, because a change of protocol replaces
+  # the target group and the new one is created before the old one is destroyed.
+  name        = local.backend_tls_enabled ? "${var.project_name}-tls" : "${var.project_name}-tg"
   port        = var.container_port
-  protocol    = "HTTP"
+  protocol    = local.backend_tls_enabled ? "HTTPS" : "HTTP"
   vpc_id      = local.vpc_id
   target_type = "ip"
 
@@ -38,7 +40,7 @@ resource "aws_lb_target_group" "main" {
     timeout             = var.health_check_timeout
     interval            = var.health_check_interval
     path                = var.health_check_path
-    protocol            = "HTTP"
+    protocol            = local.backend_tls_enabled ? "HTTPS" : "HTTP"
     matcher             = "200-299"
   }
 
@@ -86,7 +88,7 @@ resource "aws_lb_listener" "http" {
   tags = local.common_tags
 }
 
-# HTTPS Listener (optional)
+# HTTPS Listener (on unless enable_https is false)
 resource "aws_lb_listener" "https" {
   count = var.enable_https ? 1 : 0
 
@@ -94,7 +96,14 @@ resource "aws_lb_listener" "https" {
   port              = 443
   protocol          = "HTTPS"
   ssl_policy        = var.ssl_policy
-  certificate_arn   = var.certificate_arn
+  certificate_arn   = local.certificate_arn
+
+  lifecycle {
+    precondition {
+      condition     = local.create_certificate || var.certificate_arn != null
+      error_message = "create_certificate is false, so HTTPS needs your own certificate: set certificate_arn, or set enable_https = false to serve plain HTTP."
+    }
+  }
 
   default_action {
     type             = "forward"
