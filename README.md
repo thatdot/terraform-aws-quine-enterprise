@@ -145,7 +145,7 @@ The defaults of this version do not meet CNSA 1.0. This is what each setting giv
 
 The highest level this version reaches is CNSA 1.0 or better between clients and the load balancer: set `enable_https`, pass a P-384 certificate, and set the CNSA policy above. The other hops stay unencrypted, so the deployment as a whole does not meet CNSA 1.0.
 
-Most browsers today offer the hybrid `X25519MLKEM768` and not ML-KEM-1024. Under the CNSA policy they connect with classical P-384. Under the default policy they get post-quantum key exchange. The [post-quantum TLS example](./examples/post-quantum-tls/) compares the two.
+Most browsers today offer the hybrid `X25519MLKEM768` and not ML-KEM-1024. Under the CNSA policy they connect with classical P-384. Under the default policy they get post-quantum key exchange.
 
 ## Requirements
 
@@ -168,7 +168,6 @@ See the [examples](./examples/) directory for complete usage examples:
 
 - [Basic](./examples/basic/) - Minimal configuration using defaults
 - [Complete](./examples/complete/) - Production setup with all options
-- [Post-Quantum TLS](./examples/post-quantum-tls/) - Basic setup plus HTTPS with post-quantum key exchange and a P-384 certificate
 
 ## Inputs
 

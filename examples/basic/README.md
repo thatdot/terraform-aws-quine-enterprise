@@ -76,5 +76,3 @@ See [CNSA Level](../../README.md#cnsa-level) in the module README for what each 
 ## Next Steps
 
 See the [complete example](../complete/) for HTTPS, custom domains, and advanced configuration.
-
-See the [post-quantum TLS example](../post-quantum-tls/) for this deployment plus HTTPS with post-quantum key exchange.

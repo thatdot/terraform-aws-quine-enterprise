@@ -33,7 +33,6 @@ jobs:
           - "."
           - "examples/basic"
           - "examples/complete"
-          - "examples/post-quantum-tls"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
