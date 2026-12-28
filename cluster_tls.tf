@@ -12,6 +12,10 @@
 #   Enterprise container, because ECS injects secrets as environment variables
 #   and Pekko reads key material from files.
 #
+# With cluster_tls_secret_arn set, the caller's secret takes the place of the
+# module's: nothing below the locals is created, and no key material enters the
+# Terraform state. The init container reads either secret the same way.
+#
 # Pekko's PEM key loader accepts RSA keys only, so the node key is RSA-3072.
 # The CA key is ECDSA P-384, which signs the certificates with SHA-384. The
 # node certificate must be issued directly by the CA.
@@ -19,6 +23,10 @@
 
 locals {
   cluster_tls_enabled = local.is_multi_member_cluster && var.enable_cluster_tls
+
+  # Create the CA, the node certificate and their secret, unless the caller
+  # brings their own
+  create_cluster_tls_certificates = local.cluster_tls_enabled && var.cluster_tls_secret_arn == null
 
   # Where the PEM files are mounted in the containers
   cluster_tls_dir = "/run/cluster-tls"
@@ -46,13 +54,20 @@ locals {
     "printf '%s' \"$CLUSTER_TLS_CA\" > ${local.cluster_tls_dir}/ca.crt",
   ])
 
-  cluster_tls_secret_arn = local.cluster_tls_enabled ? aws_secretsmanager_secret.cluster_tls[0].arn : ""
+  # The secret in use: the module's or the caller's
+  cluster_tls_secret_arn = (
+    !local.cluster_tls_enabled ? "" :
+    local.create_cluster_tls_certificates ? aws_secretsmanager_secret.cluster_tls[0].arn :
+    var.cluster_tls_secret_arn
+  )
 
-  # The task definition names the exact secret version. A reissued certificate
-  # is a new version, so it produces a new task definition and the service
-  # deploys it; a reference without a version would leave running tasks on the
-  # old certificate until it expired.
-  cluster_tls_secret_version_id = local.cluster_tls_enabled ? aws_secretsmanager_secret_version.cluster_tls[0].version_id : ""
+  # The task definition names the exact version of the module's secret. A
+  # reissued certificate is a new version, so it produces a new task definition
+  # and the service deploys it; a reference without a version would leave running
+  # tasks on the old certificate until it expired. The caller's secret is rotated
+  # outside Terraform, so its version is left empty: each task reads the current
+  # one when it starts.
+  cluster_tls_secret_version_id = local.create_cluster_tls_certificates ? aws_secretsmanager_secret_version.cluster_tls[0].version_id : ""
 
   # Added to the Quine Enterprise container: read the files, after they exist
   cluster_tls_main_container_settings = {
@@ -107,14 +122,14 @@ locals {
 
 # Private CA for the cluster
 resource "tls_private_key" "cluster_ca" {
-  count = local.cluster_tls_enabled ? 1 : 0
+  count = local.create_cluster_tls_certificates ? 1 : 0
 
   algorithm   = "ECDSA"
   ecdsa_curve = "P384"
 }
 
 resource "tls_self_signed_cert" "cluster_ca" {
-  count = local.cluster_tls_enabled ? 1 : 0
+  count = local.create_cluster_tls_certificates ? 1 : 0
 
   private_key_pem = tls_private_key.cluster_ca[0].private_key_pem
 
@@ -130,14 +145,14 @@ resource "tls_self_signed_cert" "cluster_ca" {
 
 # Node certificate, shared by every cluster member
 resource "tls_private_key" "cluster_node" {
-  count = local.cluster_tls_enabled ? 1 : 0
+  count = local.create_cluster_tls_certificates ? 1 : 0
 
   algorithm = "RSA"
   rsa_bits  = 3072
 }
 
 resource "tls_cert_request" "cluster_node" {
-  count = local.cluster_tls_enabled ? 1 : 0
+  count = local.create_cluster_tls_certificates ? 1 : 0
 
   private_key_pem = tls_private_key.cluster_node[0].private_key_pem
 
@@ -147,7 +162,7 @@ resource "tls_cert_request" "cluster_node" {
 }
 
 resource "tls_locally_signed_cert" "cluster_node" {
-  count = local.cluster_tls_enabled ? 1 : 0
+  count = local.create_cluster_tls_certificates ? 1 : 0
 
   cert_request_pem   = tls_cert_request.cluster_node[0].cert_request_pem
   ca_private_key_pem = tls_private_key.cluster_ca[0].private_key_pem
@@ -160,7 +175,7 @@ resource "tls_locally_signed_cert" "cluster_node" {
 
 # The key material, for ECS to inject into the init container
 resource "aws_secretsmanager_secret" "cluster_tls" {
-  count = local.cluster_tls_enabled ? 1 : 0
+  count = local.create_cluster_tls_certificates ? 1 : 0
 
   name_prefix             = "${var.project_name}/cluster-tls-"
   description             = "Private key, certificate and CA certificate for ${var.project_name} cluster transport TLS"
@@ -175,7 +190,7 @@ resource "aws_secretsmanager_secret" "cluster_tls" {
 }
 
 resource "aws_secretsmanager_secret_version" "cluster_tls" {
-  count = local.cluster_tls_enabled ? 1 : 0
+  count = local.create_cluster_tls_certificates ? 1 : 0
 
   secret_id = aws_secretsmanager_secret.cluster_tls[0].id
   secret_string = jsonencode({

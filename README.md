@@ -13,7 +13,7 @@ Terraform module to deploy Quine Enterprise on AWS ECS Fargate with an Applicati
 - **Encrypted to the Container** - HTTPS from the load balancer to the container as well, with a P-384 certificate that each task creates for itself
 - **CloudWatch Integration** - Container logs with configurable retention
 - **Container Insights** - Optional detailed container metrics
-- **Encrypted Cluster Traffic** - Mutual TLS between cluster members in multi-member mode, with a private CA the module creates
+- **Encrypted Cluster Traffic** - Mutual TLS between cluster members in multi-member mode, with a private CA the module creates, or with your own certificates
 - **IAM Least Privilege** - Separate execution and task roles with minimal permissions
 - **Secrets Management** - Native integration with AWS Secrets Manager and SSM Parameter Store
 - **Production Ready** - Deployment circuit breaker, deletion protection, and proper tagging
@@ -167,6 +167,7 @@ These settings lower the level:
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"` | Below CNSA 1.0 between clients and the load balancer: the policy also allows TLS 1.2, AES-128 and X25519. In return, clients that offer hybrid ML-KEM, which includes most browsers, get post-quantum key exchange |
 | `create_certificate = false`                            | The level of the certificate is that of the one you pass: CNSA 1.0 needs ECDSA P-384, or RSA 3072 or larger                                                                                                        |
+| `cluster_tls_secret_arn`                                | The level of the cluster certificates is that of the ones you supply: CNSA 1.0 needs an RSA node key of 3072 bits or more, a CA key that is ECDSA P-384 or RSA 3072 or larger, and SHA-384 signatures              |
 | `enable_backend_tls = false`                            | Traffic from the load balancer to the container is not encrypted                                                                                                                                                   |
 | `enable_cluster_tls = false`                            | Traffic between cluster members is not encrypted                                                                                                                                                                   |
 | `enable_https = false`                                  | No hop to or from the load balancer is encrypted                                                                                                                                                                   |
@@ -315,6 +316,7 @@ With HTTPS on, traffic from the load balancer to the containers is HTTPS as well
 | ---------------------------------- | ------------------------------------------------------------------------ | -------- | ------- |
 | `cluster_target_size`              | Target number of cluster members (enables multi-member mode when > 1)    | `number` | `1`     |
 | `enable_cluster_tls`               | Encrypt traffic between cluster members with mutual TLS (multi-member mode only) | `bool` | `true` |
+| `cluster_tls_secret_arn`           | Secrets Manager secret with your own cluster certificates; see [With Your Own Cluster Certificates](#with-your-own-cluster-certificates) | `string` | `null` |
 | `cluster_port`                     | Port for Pekko remoting (inter-node communication after cluster formation) | `number` | `25520` |
 | `cluster_management_port`          | Port for Pekko cluster bootstrap HTTP discovery (contact point probing)  | `number` | `7626`  |
 | `service_discovery_namespace_name` | Private DNS namespace name (defaults to `{project_name}.local`)          | `string` | `null`  |
@@ -564,7 +566,7 @@ module "quine_enterprise" {
 
 ### Cluster Transport Encryption
 
-In multi-member mode, cluster members talk to each other on `cluster_port`. The module encrypts that traffic with mutual TLS by default. There is nothing to configure.
+In multi-member mode, cluster members talk to each other on `cluster_port`. The module encrypts that traffic with mutual TLS by default. There is nothing to configure. To supply the certificates yourself, see [With Your Own Cluster Certificates](#with-your-own-cluster-certificates).
 
 How it works:
 
@@ -572,7 +574,7 @@ How it works:
 - Members trust only that CA. A process without the node key cannot join the cluster or read its traffic.
 - An init container in each task writes the key and certificates to a task volume, then exits. Quine Enterprise reads them from there. The init container reuses `container_image`, so there is no extra image to pull.
 
-What to know:
+What to know, with the certificates the module creates:
 
 | Topic | Detail |
 | --- | --- |
@@ -585,6 +587,54 @@ What to know:
 | Not covered | The cluster management port (`cluster_management_port`) carries membership discovery only and stays plain HTTP, limited to the cluster's security group. |
 
 To run without it, set `enable_cluster_tls = false`.
+
+#### With Your Own Cluster Certificates
+
+Set `cluster_tls_secret_arn` to a Secrets Manager secret that you manage:
+
+```hcl
+module "quine_enterprise" {
+  # ...
+  cluster_target_size    = 3
+  cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/cluster-tls-AbCdEf"
+}
+```
+
+The module then creates no CA, certificate or secret of its own, so it puts no private key in the Terraform state. The execution role may read that one secret.
+
+The secret's value is a JSON object with three keys, each a PEM string:
+
+| Key | Value |
+| --- | --- |
+| `key` | The node's private key: RSA, unencrypted, PKCS#8 (`BEGIN PRIVATE KEY`) or PKCS#1 (`BEGIN RSA PRIVATE KEY`), with no other text around the PEM block. It must be RSA because Pekko's PEM loader accepts no other type. Use 3072 bits or more. |
+| `cert` | The node certificate for that key, shared by every member. The CA in `ca` must issue it directly: Pekko reads one certificate, so an intermediate chain does not work. It needs a common name or a DNS name. If it has an extended key usage, include both server and client authentication. |
+| `ca` | The CA certificate, one only. Members trust every certificate it issues that shares a name with their own, so use a CA dedicated to this cluster. Do not store the CA's private key here. |
+
+Create it from PEM files:
+
+```bash
+jq -n --rawfile key tls.key --rawfile cert tls.crt --rawfile ca ca.crt \
+  '{key: $key, cert: $cert, ca: $ca}' |
+  aws secretsmanager create-secret \
+    --name quine-enterprise/cluster-tls \
+    --secret-string file:///dev/stdin \
+    --query ARN --output text
+```
+
+- **ARN:** use the complete ARN, with the random suffix. It must be known when Terraform plans, so create the secret before you apply this module, not in the same configuration.
+- **KMS:** if a customer managed KMS key encrypts the secret, add the key's ARN to `secrets_kms_key_arns`. The key's policy must also let the execution role use it.
+- **Checks:** Terraform does not read the secret, so it cannot check the contents. If a key is missing from the JSON, the tasks do not start. If a certificate is wrong, the members cannot connect to each other.
+- **Combinations:** with `enable_cluster_tls = false`, the plan fails. With `cluster_target_size = 1` there is no cluster traffic, and the secret is not used.
+
+Rotation is your job. Terraform does not track the certificate's expiry or the secret's versions. Each task reads the secret's current version when it starts, and running tasks keep what they read.
+
+| Change | What to do |
+| --- | --- |
+| New node certificate from the same CA | Keep at least one name (common name or DNS name) the same: members check that a peer's certificate shares a name with their own. Update the secret, then run `aws ecs update-service --cluster <cluster> --service <service> --force-new-deployment`. Old and new members work together during the rolling deployment. |
+| New CA, or no name in common | Old and new members cannot talk to each other. Stop the cluster first (`--desired-count 0`) and wait for every task to stop. Then update the secret and set the desired count back. |
+| Switching a running cluster between the module's certificates and your own | This changes the CA. Stop the cluster, run `terraform apply`, then set the desired count back. |
+
+Rotate before the certificate expires. After that, members that restart cannot join.
 
 ## Upgrading
 
@@ -601,9 +651,9 @@ Version 3.0 makes the secure settings the defaults. Review each row before you u
 | `ssl_policy` defaults to a CNSA 2.0 policy                     | Nothing if your clients support TLS 1.3 with AES-256 and either ML-KEM-1024 or P-384. Otherwise set `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"`. |
 | `kms:Decrypt` is no longer granted on every key                | If a secret is encrypted with a customer managed KMS key, list the key in `secrets_kms_key_arns`. Secrets under the AWS managed keys need nothing.           |
 | `alb_url` reports `https://<domain_name>` when a domain is set | Update anything that parses this output.                                                                                                                     |
-| Traffic between cluster members is encrypted (`enable_cluster_tls = true`) | Plan for a short outage of a multi-member cluster: members with and without TLS cannot talk to each other, so stop the cluster (set the service's desired count to 0) before you apply. Run `terraform init -upgrade` for the new `tls` provider. To keep plain TCP, set `enable_cluster_tls = false`. |
+| Traffic between cluster members is encrypted (`enable_cluster_tls = true`) | Plan for a short outage of a multi-member cluster: members with and without TLS cannot talk to each other, so stop the cluster (set the service's desired count to 0) before you apply. Run `terraform init -upgrade` for the new `tls` provider. To keep plain TCP, set `enable_cluster_tls = false`. To use your own certificates, set `cluster_tls_secret_arn`. |
 
-`create_certificate`, `enable_backend_tls` and `enable_cluster_tls` are new in 3.0. `enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
+`create_certificate`, `enable_backend_tls`, `enable_cluster_tls` and `cluster_tls_secret_arn` are new in 3.0. `enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
 
 ### From Direct Terraform to Module
 

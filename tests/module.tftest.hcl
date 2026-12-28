@@ -500,6 +500,99 @@ run "cluster_tls_can_be_turned_off" {
   }
 }
 
+run "own_cluster_certificates_are_used_as_is" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_target_size    = 3
+    cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf"
+  }
+
+  assert {
+    condition = (
+      length(tls_private_key.cluster_ca) == 0 &&
+      length(tls_self_signed_cert.cluster_ca) == 0 &&
+      length(tls_private_key.cluster_node) == 0 &&
+      length(tls_cert_request.cluster_node) == 0 &&
+      length(tls_locally_signed_cert.cluster_node) == 0 &&
+      length(aws_secretsmanager_secret.cluster_tls) == 0 &&
+      length(aws_secretsmanager_secret_version.cluster_tls) == 0
+    )
+    error_message = "With cluster_tls_secret_arn, the module should create no key material and no secret."
+  }
+
+  assert {
+    condition = jsondecode(aws_ecs_task_definition.main.container_definitions)[1].secrets == [
+      { name = "CLUSTER_TLS_KEY", valueFrom = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf:key::" },
+      { name = "CLUSTER_TLS_CERT", valueFrom = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf:cert::" },
+      { name = "CLUSTER_TLS_CA", valueFrom = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf:ca::" },
+    ]
+    error_message = "The init container should read the current version of the provided secret."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[0].Resource == [
+      "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf",
+      "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf",
+    ]
+    error_message = "The execution role should be able to read exactly the provided secret and the license key."
+  }
+
+  assert {
+    condition     = strcontains(local.java_opts_value, "-Dpekko.remote.artery.transport=tls-tcp") && [for c in jsondecode(aws_ecs_task_definition.main.container_definitions) : c.name] == ["quine-enterprise", "cluster-tls-init", "backend-tls-init"]
+    error_message = "Cluster transport should stay encrypted with provided certificates."
+  }
+}
+
+run "own_cluster_certificates_need_cluster_tls" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_target_size    = 3
+    enable_cluster_tls     = false
+    cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf"
+  }
+
+  expect_failures = [
+    aws_ecs_task_definition.main,
+  ]
+}
+
+run "own_cluster_certificates_are_ignored_for_a_single_member" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf"
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[0].Resource == ["arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"]
+    error_message = "A single member has no cluster transport, so it should get no access to the cluster TLS secret."
+  }
+
+  assert {
+    condition     = !contains([for c in jsondecode(aws_ecs_task_definition.main.container_definitions) : c.name], "cluster-tls-init")
+    error_message = "A single member should run without the cluster TLS init container."
+  }
+}
+
+run "rejects_malformed_cluster_tls_secret_arn" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_target_size    = 3
+    cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf:key::"
+  }
+
+  expect_failures = [
+    var.cluster_tls_secret_arn,
+  ]
+}
+
 run "backend_is_encrypted_by_default" {
   command = plan
 

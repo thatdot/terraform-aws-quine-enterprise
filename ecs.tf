@@ -177,6 +177,11 @@ resource "aws_ecs_task_definition" "main" {
       condition     = !local.backend_tls_enabled || !contains([var.container_port, var.cluster_port, var.cluster_management_port], local.backend_tls_health_port)
       error_message = "With backend TLS on, port 8081 is used for the container health check. Choose another container_port, cluster_port or cluster_management_port, or set enable_backend_tls = false."
     }
+
+    precondition {
+      condition     = var.enable_cluster_tls || var.cluster_tls_secret_arn == null
+      error_message = "cluster_tls_secret_arn is set, but enable_cluster_tls is false, so the certificates would not be used. Set enable_cluster_tls = true, or remove cluster_tls_secret_arn."
+    }
   }
 }
 

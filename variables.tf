@@ -379,7 +379,7 @@ variable "additional_execution_role_policy_arns" {
 }
 
 variable "secrets_kms_key_arns" {
-  description = "ARNs of the customer managed KMS keys that encrypt the license key and container secrets. The execution role may decrypt with these keys only, and only through Secrets Manager and SSM. Secrets under the AWS managed keys need no entry."
+  description = "ARNs of the customer managed KMS keys that encrypt the license key, the container secrets and the secret in cluster_tls_secret_arn. The execution role may decrypt with these keys only, and only through Secrets Manager and SSM. Secrets under the AWS managed keys need no entry."
   type        = list(string)
   default     = []
   nullable    = false
@@ -413,10 +413,21 @@ variable "enable_backend_tls" {
 }
 
 variable "enable_cluster_tls" {
-  description = "Encrypt traffic between cluster members with mutual TLS. Applies in multi-member mode (cluster_target_size > 1). The module creates a private CA and a node certificate and stores them in Secrets Manager; the private keys are also held in the Terraform state. Members with and without TLS cannot talk to each other: before changing this on a running cluster, stop every member (set the service desired count to 0)."
+  description = "Encrypt traffic between cluster members with mutual TLS. Applies in multi-member mode (cluster_target_size > 1). The module creates a private CA and a node certificate and stores them in Secrets Manager; the private keys are also held in the Terraform state. Set cluster_tls_secret_arn to use your own instead. Members with and without TLS cannot talk to each other: before changing this on a running cluster, stop every member (set the service desired count to 0)."
   type        = bool
   default     = true
   nullable    = false
+}
+
+variable "cluster_tls_secret_arn" {
+  description = "ARN of an existing Secrets Manager secret that holds your own certificates for cluster transport TLS. The module then creates no CA, certificate or secret, and no private key enters the Terraform state. The secret's value is a JSON object with three PEM strings: key (the node's unencrypted RSA private key; Pekko's PEM loader accepts RSA only), cert (the node certificate, issued directly by the CA) and ca (the CA certificate). Use the complete ARN, including the random 6-character suffix, without a ':json-key' suffix. The ARN must be known at plan time. If a customer managed KMS key encrypts the secret, also list the key in secrets_kms_key_arns. Requires enable_cluster_tls = true; not used when cluster_target_size is 1."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.cluster_tls_secret_arn == null || can(regex("^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[^:\\s]+$", var.cluster_tls_secret_arn))
+    error_message = "cluster_tls_secret_arn must be the full ARN of a Secrets Manager secret, without a ':json-key:version-stage:version-id' suffix."
+  }
 }
 
 variable "cluster_port" {
