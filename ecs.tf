@@ -182,6 +182,16 @@ resource "aws_ecs_task_definition" "main" {
       condition     = !local.cluster_tls_enabled || local.create_cluster_tls_certificates || var.cluster_tls_secret_arn != null
       error_message = "create_cluster_tls_certificates is false, so cluster TLS needs your own certificates: set cluster_tls_secret_arn, or set enable_cluster_tls = false to leave cluster traffic unencrypted."
     }
+
+    precondition {
+      condition     = !local.create_backend_tls_certificate || var.backend_tls_secret_arn == null
+      error_message = "backend_tls_secret_arn is set, but each task is also creating its own certificate. Set create_backend_tls_certificate = false to use your own."
+    }
+
+    precondition {
+      condition     = !local.use_own_backend_tls_certificate || var.backend_tls_secret_arn != null
+      error_message = "create_backend_tls_certificate is false, so backend TLS needs your own certificate: set backend_tls_secret_arn, or set enable_backend_tls = false to leave traffic to the container unencrypted."
+    }
   }
 }
 

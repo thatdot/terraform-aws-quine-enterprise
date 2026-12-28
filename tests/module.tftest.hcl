@@ -762,6 +762,124 @@ run "backend_tls_can_be_turned_off" {
   }
 }
 
+run "own_backend_certificate_is_used_as_is" {
+  command = plan
+
+  variables {
+    license_key_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    create_backend_tls_certificate = false
+    backend_tls_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/backend-tls-AbCdEf"
+  }
+
+  assert {
+    condition     = !strcontains(jsondecode(aws_ecs_task_definition.main.container_definitions)[1].command[0], "-genkeypair") && strcontains(jsondecode(aws_ecs_task_definition.main.container_definitions)[1].command[0], "-importkeystore")
+    error_message = "With create_backend_tls_certificate = false, the init container should import the provided keystore and create no certificate."
+  }
+
+  assert {
+    condition = jsondecode(aws_ecs_task_definition.main.container_definitions)[1].secrets == [
+      { name = "BACKEND_TLS_KEYSTORE", valueFrom = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/backend-tls-AbCdEf:keystore::" },
+      { name = "BACKEND_TLS_KEYSTORE_PASSWORD", valueFrom = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/backend-tls-AbCdEf:password::" },
+    ]
+    error_message = "The init container should read the current version of the provided secret."
+  }
+
+  assert {
+    condition     = !can(jsondecode(aws_ecs_task_definition.main.container_definitions)[0].secrets[1])
+    error_message = "The Quine Enterprise container itself should not receive the provided keystore."
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[0].Resource == ["arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf", "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/backend-tls-AbCdEf"]
+    error_message = "The execution role should be able to read exactly the provided secret and the license key."
+  }
+
+  assert {
+    condition     = strcontains(local.java_opts_value, "-Djavax.net.ssl.keyStore=/run/backend-tls/web.p12") && endswith(local.java_opts_value, "-Djdk.tls.namedGroups=secp384r1") && aws_lb_target_group.main.protocol == "HTTPS"
+    error_message = "The TLS settings should be the same with a provided certificate."
+  }
+}
+
+run "backend_tls_secret_arn_needs_create_backend_tls_certificate_off" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    backend_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/backend-tls-AbCdEf"
+  }
+
+  expect_failures = [
+    aws_ecs_task_definition.main,
+  ]
+}
+
+run "own_backend_certificate_is_required_when_the_module_creates_none" {
+  command = plan
+
+  variables {
+    license_key_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    create_backend_tls_certificate = false
+  }
+
+  expect_failures = [
+    aws_ecs_task_definition.main,
+  ]
+}
+
+run "backend_secret_created_in_same_configuration" {
+  command = plan
+
+  module {
+    source = "./tests/fixtures/inline_backend_secret"
+  }
+}
+
+run "own_backend_certificate_is_ignored_without_backend_tls" {
+  command = plan
+
+  variables {
+    license_key_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    enable_backend_tls             = false
+    create_backend_tls_certificate = false
+    backend_tls_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/backend-tls-AbCdEf"
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_ecs_task_definition.main.container_definitions)) == 1 && jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[0].Resource == ["arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"]
+    error_message = "With enable_backend_tls = false, there should be no init container and no access to the backend TLS secret."
+  }
+}
+
+run "own_backend_certificate_is_ignored_without_https" {
+  command = plan
+
+  variables {
+    license_key_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    enable_https                   = false
+    create_backend_tls_certificate = false
+    backend_tls_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/backend-tls-AbCdEf"
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_ecs_task_definition.main.container_definitions)) == 1 && jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[0].Resource == ["arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"]
+    error_message = "With enable_https = false, there should be no init container and no access to the backend TLS secret."
+  }
+}
+
+run "rejects_malformed_backend_tls_secret_arn" {
+  command = plan
+
+  variables {
+    license_key_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    create_backend_tls_certificate = false
+    backend_tls_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/backend-tls-AbCdEf:keystore::"
+  }
+
+  expect_failures = [
+    var.backend_tls_secret_arn,
+  ]
+}
+
 run "jvm_tls_limits_can_be_overridden" {
   command = plan
 

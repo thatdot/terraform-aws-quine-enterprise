@@ -10,7 +10,7 @@ Terraform module to deploy Quine Enterprise on AWS ECS Fargate with an Applicati
 - **Application Load Balancer** - HTTPS traffic distribution with health checks; HTTP redirects to HTTPS
 - **Auto-discovery** - Automatically uses default VPC if none specified
 - **HTTPS by Default** - A TLS policy from the CNSA 2.0 family (TLS 1.3, AES-256, ML-KEM-1024 key exchange with P-384 as the fallback), and an ECDSA P-384 ACM certificate the module issues for your domain
-- **Encrypted to the Container** - HTTPS from the load balancer to the container as well, with a P-384 certificate that each task creates for itself
+- **Encrypted to the Container** - HTTPS from the load balancer to the container as well, with a P-384 certificate that each task creates for itself, or with your own
 - **CloudWatch Integration** - Container logs with configurable retention
 - **Container Insights** - Optional detailed container metrics
 - **Encrypted Cluster Traffic** - Mutual TLS between cluster members in multi-member mode, with a private CA the module creates, or with your own certificates
@@ -173,6 +173,7 @@ These settings lower the level:
 | `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"` | Below CNSA 1.0 between clients and the load balancer: the policy also allows TLS 1.2, AES-128 and X25519. In return, clients that offer hybrid ML-KEM, which includes most browsers, get post-quantum key exchange |
 | `create_certificate = false`                            | The level of the certificate is that of the one you pass: CNSA 1.0 needs ECDSA P-384, or RSA 3072 or larger                                                                                                        |
 | `create_cluster_tls_certificates = false`               | The level of the cluster certificates is that of the ones you supply: CNSA 1.0 needs an RSA node key of 3072 bits or more, a CA key that is ECDSA P-384 or RSA 3072 or larger, and SHA-384 signatures              |
+| `create_backend_tls_certificate = false`                | The level of the backend certificate is that of the one you supply: CNSA 1.0 needs ECDSA P-384, or RSA 3072 or larger, and a SHA-384 signature. Key exchange and cipher stay the same                              |
 | `enable_backend_tls = false`                            | Traffic from the load balancer to the container is not encrypted                                                                                                                                                   |
 | `enable_cluster_tls = false`                            | Traffic between cluster members is not encrypted                                                                                                                                                                   |
 | `enable_https = false`                                  | No hop to or from the load balancer is encrypted                                                                                                                                                                   |
@@ -280,6 +281,8 @@ The load balancer ends the client's HTTPS connection and opens its own HTTPS con
 | `create_certificate` | Issue the certificate for `domain_name`. Set `false` to use your own | `bool` | `true` |
 | `certificate_arn` | Existing ACM certificate. Requires `create_certificate = false` | `string` | `null` |
 | `enable_backend_tls` | Encrypt traffic from the load balancer to the containers; see [Backend TLS](#backend-tls) | `bool` | `true` |
+| `create_backend_tls_certificate` | Let each task create its own backend certificate. Set `false` to use your own | `bool` | `true` |
+| `backend_tls_secret_arn` | Existing Secrets Manager secret with your own backend certificate. Requires `create_backend_tls_certificate = false`; see [With Your Own Backend Certificate](#with-your-own-backend-certificate) | `string` | `null` |
 | `ssl_policy`      | TLS security policy. The default is CNSA 2.0; see [TLS Policy](#tls-policy)                     | `string` | `"ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07"` |
 
 #### TLS Policy
@@ -295,12 +298,52 @@ The default policy is TLS 1.3 only and AES-256 only, with ML-KEM-1024 post-quant
 
 With HTTPS on, traffic from the load balancer to the containers is HTTPS as well (`enable_backend_tls`).
 
-- **Certificate:** each task creates its own self-signed ECDSA P-384 certificate when it starts. The key stays inside the task: it is not in Secrets Manager and not in the Terraform state. A new task gets a new one. It is also the JVM's default key store (`javax.net.ssl.keyStore`).
+- **Certificate:** by default, each task creates its own self-signed ECDSA P-384 certificate when it starts. The key stays inside the task: it is not in Secrets Manager and not in the Terraform state. A new task gets a new one. It is also the JVM's default key store (`javax.net.ssl.keyStore`).
 - **Algorithms:** Quine Enterprise accepts TLS 1.3 with AES-256-GCM and P-384 key exchange only.
 - **Not authenticated:** a load balancer does not validate a target's certificate, so this hop is encrypted but the container is not authenticated. The security group limits the port to the load balancer.
 - **JVM-wide settings:** the three algorithm limits are set through `https.protocols`, `https.cipherSuites` and `jdk.tls.namedGroups`. They also apply to outbound TLS connections that the JVM makes with its default settings. Set any of them in `java_opts` and the module leaves it alone.
 - **Health checks:** the load balancer checks health over HTTPS. The container health check uses plain HTTP on `127.0.0.1:8081`, which serves the liveness and readiness endpoints only, so keep `health_check_path` on one of those.
 - **Other TLS policies:** the load balancer takes its TLS settings toward targets from `ssl_policy`. Under a policy without TLS 1.3 it cannot connect to the container. Either set `enable_backend_tls = false`, or allow TLS 1.2 through `java_opts` (`https.protocols` and `https.cipherSuites`).
+
+#### With Your Own Backend Certificate
+
+Set `create_backend_tls_certificate = false`, and `backend_tls_secret_arn` to a Secrets Manager secret that you manage:
+
+```hcl
+module "quine_enterprise" {
+  # ...
+  create_backend_tls_certificate = false
+  backend_tls_secret_arn         = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/backend-tls-AbCdEf"
+}
+```
+
+The secret's value is a JSON object with two strings:
+
+| Key | Value |
+| --- | --- |
+| `keystore` | A PKCS12 file, base64-encoded. It holds one private key with its certificate and any intermediates. Use an ECDSA P-384 key, or RSA 3072 or larger. |
+| `password` | The password of that PKCS12 file. It must not be empty. |
+
+PEM files do not work directly: the container image has no tool that turns a PEM private key into a Java keystore. Convert them once, then create the secret:
+
+```bash
+export KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+openssl pkcs12 -export -inkey web.key -in web-chain.crt -out web.p12 -passout env:KEYSTORE_PASSWORD
+
+KEYSTORE="$(base64 < web.p12)" jq -n '{keystore: env.KEYSTORE, password: env.KEYSTORE_PASSWORD}' |
+  aws secretsmanager create-secret \
+    --name quine-enterprise/backend-tls \
+    --secret-string file:///dev/stdin \
+    --query ARN --output text
+```
+
+- **In the task:** the init container imports the keystore into the one Quine Enterprise reads, under a random password of its own. Neither the key nor a password appears in the task definition or the log. Every task uses the same key.
+- **ARN and KMS:** use the complete ARN, with the random suffix. The execution role may read that one secret. If a customer managed KMS key encrypts it, add the key's ARN to `secrets_kms_key_arns`. The secret may be created in the same configuration as this module, but tasks cannot start until it has a value.
+- **Checks:** Terraform does not read the secret. If the file or its password is wrong, the init container fails and the task does not start.
+- **Still not authenticated:** the load balancer does not validate this certificate either, nor its expiry.
+- **Combinations:** the plan fails if only one of the two inputs is set. Both are ignored when there is no backend TLS: `enable_https = false`, or `enable_backend_tls = false`.
+- **Rotation:** this is your job. Update the secret, then run `aws ecs update-service --cluster <cluster> --service <service> --force-new-deployment`. Each task reads the secret's current version when it starts.
+
 ### Logging
 
 | Name                 | Description                     | Type     | Default |
@@ -674,14 +717,14 @@ Version 3.0 makes the secure settings the defaults. Review each row before you u
 | `alb_ingress_cidr_blocks` has no default                       | Set it to the CIDR blocks that may reach the load balancer. `["0.0.0.0/0"]` keeps the 2.x behaviour, open to the internet.                                 |
 | HTTPS is on by default (`enable_https = true`)                 | Set `domain_name` and `hosted_zone_id`, or `create_certificate = false` and `certificate_arn`. To keep plain HTTP, set `enable_https = false`.                                                |
 | The module issues the certificate and DNS record               | If you created them yourself, either keep passing `certificate_arn` and add `create_certificate = false`, or remove yours and let the module create them.                                         |
-| Traffic from the load balancer to the containers is encrypted (`enable_backend_tls = true`) | Usually nothing. The target group is replaced by an HTTPS one and the service redeploys. If `health_check_path` is not the liveness or readiness endpoint, or a port you use is 8081, change it or set `enable_backend_tls = false`. |
+| Traffic from the load balancer to the containers is encrypted (`enable_backend_tls = true`) | Usually nothing. The target group is replaced by an HTTPS one and the service redeploys. If `health_check_path` is not the liveness or readiness endpoint, or a port you use is 8081, change it or set `enable_backend_tls = false`. To use your own certificate, set `create_backend_tls_certificate = false` and `backend_tls_secret_arn`. |
 | Backend TLS limits the JVM's TLS settings, which also apply to outbound connections | Make sure the servers Quine Enterprise connects to over TLS, such as Kafka or ClickHouse, accept TLS 1.3 with AES-256 and P-384 key exchange. If a server does not, override `jdk.tls.namedGroups`, `https.protocols` or `https.cipherSuites` in `java_opts`, or set `enable_backend_tls = false`. |
 | `ssl_policy` defaults to a CNSA 2.0 policy                     | Nothing if your clients support TLS 1.3 with AES-256 and either ML-KEM-1024 or P-384. Otherwise set `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"`. |
 | `kms:Decrypt` is no longer granted on every key                | If a secret is encrypted with a customer managed KMS key, list the key in `secrets_kms_key_arns`. Secrets under the AWS managed keys need nothing.           |
 | `alb_url` reports `https://<domain_name>` when a domain is set | Update anything that parses this output.                                                                                                                     |
 | Traffic between cluster members is encrypted (`enable_cluster_tls = true`) | Plan for a short outage of a multi-member cluster: members with and without TLS cannot talk to each other, so stop the cluster (set the service's desired count to 0) before you apply. Run `terraform init -upgrade` for the new `tls` provider. To keep plain TCP, set `enable_cluster_tls = false`. To use your own certificates, set `create_cluster_tls_certificates = false` and `cluster_tls_secret_arn`. |
 
-`create_certificate`, `enable_backend_tls`, `enable_cluster_tls`, `create_cluster_tls_certificates` and `cluster_tls_secret_arn` are new in 3.0. `enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
+`create_certificate`, `enable_backend_tls`, `create_backend_tls_certificate`, `backend_tls_secret_arn`, `enable_cluster_tls`, `create_cluster_tls_certificates` and `cluster_tls_secret_arn` are new in 3.0. `enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
 
 ### From Direct Terraform to Module
 

@@ -170,7 +170,8 @@ locals {
       for secret in local.container_secrets :
       try(regex("^arn:[^:]*:secretsmanager:[^:]*:[^:]*:secret:[^:]+", secret.valueFrom), secret.valueFrom)
     ],
-    local.cluster_tls_enabled ? [local.cluster_tls_secret_arn] : []
+    local.cluster_tls_enabled ? [local.cluster_tls_secret_arn] : [],
+    local.use_own_backend_tls_certificate ? [local.backend_tls_secret_arn] : []
   ))
 }
 

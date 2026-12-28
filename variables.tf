@@ -379,7 +379,7 @@ variable "additional_execution_role_policy_arns" {
 }
 
 variable "secrets_kms_key_arns" {
-  description = "ARNs of the customer managed KMS keys that encrypt the license key, the container secrets and the secret in cluster_tls_secret_arn. The execution role may decrypt with these keys only, and only through Secrets Manager and SSM. Secrets under the AWS managed keys need no entry."
+  description = "ARNs of the customer managed KMS keys that encrypt the license key, the container secrets, and the secrets in cluster_tls_secret_arn and backend_tls_secret_arn. The execution role may decrypt with these keys only, and only through Secrets Manager and SSM. Secrets under the AWS managed keys need no entry."
   type        = list(string)
   default     = []
   nullable    = false
@@ -406,10 +406,28 @@ variable "cluster_target_size" {
 }
 
 variable "enable_backend_tls" {
-  description = "Encrypt traffic from the load balancer to the Quine Enterprise container. Applies when enable_https is true. Each task creates its own self-signed ECDSA P-384 certificate at start, and Quine Enterprise serves HTTPS on container_port with TLS 1.3, AES-256-GCM and P-384 key exchange only. Those three limits are JVM-wide (https.protocols, https.cipherSuites, jdk.tls.namedGroups), so they also apply to outbound TLS connections the JVM makes with its default settings; set any of them in java_opts to override it. The container health check moves to plain HTTP on 127.0.0.1:8081, which serves the liveness and readiness endpoints only, so health_check_path must be one of those."
+  description = "Encrypt traffic from the load balancer to the Quine Enterprise container. Applies when enable_https is true. Each task creates its own self-signed ECDSA P-384 certificate at start, unless create_backend_tls_certificate is false, and Quine Enterprise serves HTTPS on container_port with TLS 1.3, AES-256-GCM and P-384 key exchange only. Those three limits are JVM-wide (https.protocols, https.cipherSuites, jdk.tls.namedGroups), so they also apply to outbound TLS connections the JVM makes with its default settings; set any of them in java_opts to override it. The container health check moves to plain HTTP on 127.0.0.1:8081, which serves the liveness and readiness endpoints only, so health_check_path must be one of those."
   type        = bool
   default     = true
   nullable    = false
+}
+
+variable "create_backend_tls_certificate" {
+  description = "Let each task create its own self-signed certificate for backend TLS. Set false to use your own certificate through backend_tls_secret_arn. Not used when there is no backend TLS (enable_https = false, or enable_backend_tls = false)."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "backend_tls_secret_arn" {
+  description = "ARN of an existing Secrets Manager secret that holds your own certificate for backend TLS. Requires create_backend_tls_certificate = false. The secret's value is a JSON object with two strings: keystore (a base64-encoded PKCS12 file with one private key, its certificate and any intermediates) and password (the password of that file). Use the complete ARN, including the random 6-character suffix, without a ':json-key' suffix. If a customer managed KMS key encrypts the secret, also list the key in secrets_kms_key_arns."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.backend_tls_secret_arn == null || can(regex("^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[^:\\s]+$", var.backend_tls_secret_arn))
+    error_message = "backend_tls_secret_arn must be the full ARN of a Secrets Manager secret, without a ':json-key:version-stage:version-id' suffix."
+  }
 }
 
 variable "enable_cluster_tls" {
