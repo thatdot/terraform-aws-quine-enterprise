@@ -16,6 +16,8 @@ module "quine_enterprise" {
   container_image        = var.container_image
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
+
   domain_name    = "quine-enterprise.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
 

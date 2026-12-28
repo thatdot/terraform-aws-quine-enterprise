@@ -52,3 +52,12 @@ variable "hosted_zone_id" {
   description = "ID of the public Route53 hosted zone that serves domain_name."
   type        = string
 }
+
+# -----------------------------------------------------------------------------
+# Security Configuration
+# -----------------------------------------------------------------------------
+
+variable "alb_ingress_cidr_blocks" {
+  description = "CIDR blocks allowed to reach the ALB. [\"0.0.0.0/0\"] opens it to the internet."
+  type        = list(string)
+}

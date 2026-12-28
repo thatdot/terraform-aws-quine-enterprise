@@ -59,6 +59,9 @@ module "quine_enterprise" {
   # License key, read from AWS Secrets Manager (see "License Key" below)
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  # Who may reach the load balancer: there is no default
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
+
   # HTTPS is on by default: the module issues a certificate for this domain
   domain_name    = "quine-enterprise.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
@@ -80,6 +83,8 @@ module "quine_enterprise" {
   container_image = "your-registry/quine-enterprise:2.2.3"  # Required
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   # Custom VPC
   vpc_id     = "vpc-0123456789abcdef0"
@@ -204,6 +209,7 @@ See the [examples](./examples/) directory for complete usage examples:
 | -------------- | ------------------------------------------------------------------------ | -------- |
 | `project_name` | Project name for resource naming (3-32 chars, alphanumeric with hyphens) | `string` |
 | `license_key_secret_arn` | ARN of the Secrets Manager secret (or SSM parameter) holding the license key. See [License Key](#license-key) | `string` |
+| `alb_ingress_cidr_blocks` | CIDR blocks allowed to reach the load balancer. No default: `["0.0.0.0/0"]` opens it to the internet | `list(string)` |
 
 ### Environment
 
@@ -305,10 +311,15 @@ With HTTPS on, traffic from the load balancer to the containers is HTTPS as well
 
 | Name                                    | Description                                                                                                             | Type           | Default         |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------- | --------------- |
-| `alb_ingress_cidr_blocks`               | CIDR blocks allowed to access ALB                                                                                       | `list(string)` | `["0.0.0.0/0"]` |
 | `additional_task_role_policy_arns`      | Additional IAM policies for task role                                                                                   | `list(string)` | `[]`            |
 | `additional_execution_role_policy_arns` | Additional IAM policies for execution role                                                                              | `list(string)` | `[]`            |
 | `secrets_kms_key_arns`                  | Customer managed KMS keys the execution role may decrypt secrets with. Secrets under the AWS managed keys need no entry | `list(string)` | `[]`            |
+
+`alb_ingress_cidr_blocks` is [required](#required). Three other defaults stay permissive, so that the module works without a network of your own:
+
+- `assign_public_ip = true`: with no network given, tasks run in the default VPC's subnets, which are public. They need a public IP to pull the image, read secrets and reach the license server.
+- `internal_alb = false`: `alb_ingress_cidr_blocks` decides who can connect. Set `true` to serve your private network only.
+- `enable_deletion_protection = false`: with it on, `terraform destroy` fails until you turn it off. Set `true` in production.
 
 ### Quine Enterprise Cluster
 
@@ -406,6 +417,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
+
   domain_name    = "quine-enterprise.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
 
@@ -424,6 +437,8 @@ module "quine_enterprise" {
   container_image = "your-registry/quine-enterprise:2.2.3"
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
@@ -459,6 +474,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
+
   domain_name    = "quine-enterprise.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
 
@@ -482,6 +499,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
+
   # Use an existing certificate. With hosted_zone_id also set, the module still
   # creates the DNS record for domain_name.
   create_certificate = false
@@ -500,6 +519,8 @@ module "quine_enterprise" {
   container_image = "your-registry/quine-enterprise:2.2.3"
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
@@ -521,6 +542,8 @@ module "quine_enterprise" {
   container_image = "your-registry/quine-enterprise:2.2.3"
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
@@ -556,6 +579,8 @@ module "quine_enterprise" {
   container_image = "your-registry/quine-enterprise:2.2.3"
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
   hosted_zone_id = "Z0123456789ABCDEFGHIJ"
@@ -646,6 +671,7 @@ Version 3.0 makes the secure settings the defaults. Review each row before you u
 
 | Change                                                         | What you must do                                                                                                                                             |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `alb_ingress_cidr_blocks` has no default                       | Set it to the CIDR blocks that may reach the load balancer. `["0.0.0.0/0"]` keeps the 2.x behaviour, open to the internet.                                 |
 | HTTPS is on by default (`enable_https = true`)                 | Set `domain_name` and `hosted_zone_id`, or `create_certificate = false` and `certificate_arn`. To keep plain HTTP, set `enable_https = false`.                                                |
 | The module issues the certificate and DNS record               | If you created them yourself, either keep passing `certificate_arn` and add `create_certificate = false`, or remove yours and let the module create them.                                         |
 | Traffic from the load balancer to the containers is encrypted (`enable_backend_tls = true`) | Usually nothing. The target group is replaced by an HTTPS one and the service redeploys. If `health_check_path` is not the liveness or readiness endpoint, or a port you use is 8081, change it or set `enable_backend_tls = false`. |

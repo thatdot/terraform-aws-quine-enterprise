@@ -20,3 +20,7 @@ license_key_secret_arn = ""
 # its DNS record in this public hosted zone
 domain_name    = "quine-enterprise.example.com"
 hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+
+# Load balancer access (Required) - this value opens it to the internet; list
+# your own ranges to restrict it
+alb_ingress_cidr_blocks = ["0.0.0.0/0"]

@@ -32,6 +32,8 @@ variables {
   container_image = "thatdot/quine-enterprise:2.2.3"
   domain_name     = "quine-enterprise.example.com"
   hosted_zone_id  = "Z0123456789ABCDEFGHIJ"
+
+  alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 }
 
 run "defaults" {
@@ -159,6 +161,45 @@ run "license_secret_created_in_same_configuration" {
 
 
 
+
+run "alb_ingress_is_limited_to_the_given_cidr_blocks" {
+  command = plan
+
+  variables {
+    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+  }
+
+  assert {
+    condition     = aws_security_group_rule.alb_http_ingress.cidr_blocks == tolist(["203.0.113.0/24"]) && aws_security_group_rule.alb_https_ingress[0].cidr_blocks == tolist(["203.0.113.0/24"])
+    error_message = "Only the given CIDR blocks should reach the load balancer."
+  }
+}
+
+run "rejects_empty_alb_ingress" {
+  command = plan
+
+  variables {
+    license_key_secret_arn  = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    alb_ingress_cidr_blocks = []
+  }
+
+  expect_failures = [
+    var.alb_ingress_cidr_blocks,
+  ]
+}
+
+run "rejects_malformed_alb_ingress" {
+  command = plan
+
+  variables {
+    license_key_secret_arn  = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    alb_ingress_cidr_blocks = ["203.0.113.0/24", "203.0.113.7"]
+  }
+
+  expect_failures = [
+    var.alb_ingress_cidr_blocks,
+  ]
+}
 
 run "rejects_malformed_kms_key_arns" {
   command = plan

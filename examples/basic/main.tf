@@ -54,6 +54,9 @@ module "quine_enterprise" {
   # Additional JVM options (non-secret settings only)
   java_opts = var.java_opts
 
+  # Required: who may reach the load balancer
+  alb_ingress_cidr_blocks = var.alb_ingress_cidr_blocks
+
   # Required for HTTPS, which is on by default: the module issues a certificate
   # for this domain and points it at the load balancer
   domain_name    = var.domain_name

@@ -236,9 +236,8 @@ variable "log_retention_days" {
 # -----------------------------------------------------------------------------
 
 variable "alb_ingress_cidr_blocks" {
-  description = "CIDR blocks allowed to access ALB"
+  description = "CIDR blocks allowed to reach the ALB. [\"0.0.0.0/0\"] opens it to the internet."
   type        = list(string)
-  default     = ["0.0.0.0/0"]
 }
 
 variable "additional_task_role_policy_arns" {

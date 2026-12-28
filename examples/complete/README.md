@@ -33,6 +33,10 @@ license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:q
 # HTTPS (on by default): the module issues a certificate for this domain
 domain_name    = "quine-enterprise.example.com"
 hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+
+# CIDR blocks allowed to reach the load balancer (required).
+# ["0.0.0.0/0"] opens it to the internet
+alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 ```
 
 To find your hosted zone ID:
