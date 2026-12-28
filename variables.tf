@@ -413,14 +413,21 @@ variable "enable_backend_tls" {
 }
 
 variable "enable_cluster_tls" {
-  description = "Encrypt traffic between cluster members with mutual TLS. Applies in multi-member mode (cluster_target_size > 1). The module creates a private CA and a node certificate and stores them in Secrets Manager; the private keys are also held in the Terraform state. Set cluster_tls_secret_arn to use your own instead. Members with and without TLS cannot talk to each other: before changing this on a running cluster, stop every member (set the service desired count to 0)."
+  description = "Encrypt traffic between cluster members with mutual TLS. Applies in multi-member mode (cluster_target_size > 1). The module creates a private CA and a node certificate and stores them in Secrets Manager; the private keys are also held in the Terraform state. Set create_cluster_tls_certificates = false to use your own instead. Members with and without TLS cannot talk to each other: before changing this on a running cluster, stop every member (set the service desired count to 0)."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "create_cluster_tls_certificates" {
+  description = "Create the CA and node certificate for cluster transport TLS, and the Secrets Manager secret that holds them. Set false to use your own certificates through cluster_tls_secret_arn. Not used when there is no cluster TLS (enable_cluster_tls = false, or cluster_target_size is 1)."
   type        = bool
   default     = true
   nullable    = false
 }
 
 variable "cluster_tls_secret_arn" {
-  description = "ARN of an existing Secrets Manager secret that holds your own certificates for cluster transport TLS. The module then creates no CA, certificate or secret, and no private key enters the Terraform state. The secret's value is a JSON object with three PEM strings: key (the node's unencrypted RSA private key; Pekko's PEM loader accepts RSA only), cert (the node certificate, issued directly by the CA) and ca (the CA certificate). Use the complete ARN, including the random 6-character suffix, without a ':json-key' suffix. The ARN must be known at plan time. If a customer managed KMS key encrypts the secret, also list the key in secrets_kms_key_arns. Requires enable_cluster_tls = true; not used when cluster_target_size is 1."
+  description = "ARN of an existing Secrets Manager secret that holds your own certificates for cluster transport TLS. Requires create_cluster_tls_certificates = false. The secret's value is a JSON object with three PEM strings: key (the node's unencrypted RSA private key; Pekko's PEM loader accepts RSA only), cert (the node certificate, issued directly by the CA) and ca (the CA certificate). Use the complete ARN, including the random 6-character suffix, without a ':json-key' suffix. If a customer managed KMS key encrypts the secret, also list the key in secrets_kms_key_arns."
   type        = string
   default     = null
 

@@ -12,9 +12,12 @@
 #   Enterprise container, because ECS injects secrets as environment variables
 #   and Pekko reads key material from files.
 #
-# With cluster_tls_secret_arn set, the caller's secret takes the place of the
-# module's: nothing below the locals is created, and no key material enters the
-# Terraform state. The init container reads either secret the same way.
+# With create_cluster_tls_certificates = false, the caller's secret
+# (cluster_tls_secret_arn) takes the place of the module's: nothing below the
+# locals is created, and the init container reads the secret the same way. The
+# choice is an explicit flag, not "is cluster_tls_secret_arn null", so that a
+# secret created in the same configuration (its ARN unknown until apply) can
+# still be planned.
 #
 # Pekko's PEM key loader accepts RSA keys only, so the node key is RSA-3072.
 # The CA key is ECDSA P-384, which signs the certificates with SHA-384. The
@@ -26,7 +29,7 @@ locals {
 
   # Create the CA, the node certificate and their secret, unless the caller
   # brings their own
-  create_cluster_tls_certificates = local.cluster_tls_enabled && var.cluster_tls_secret_arn == null
+  create_cluster_tls_certificates = local.cluster_tls_enabled && var.create_cluster_tls_certificates
 
   # Where the PEM files are mounted in the containers
   cluster_tls_dir = "/run/cluster-tls"
@@ -54,11 +57,12 @@ locals {
     "printf '%s' \"$CLUSTER_TLS_CA\" > ${local.cluster_tls_dir}/ca.crt",
   ])
 
-  # The secret in use: the module's or the caller's
+  # The secret in use: the module's or the caller's. A missing one is reported
+  # by a precondition on the task definition.
   cluster_tls_secret_arn = (
     !local.cluster_tls_enabled ? "" :
     local.create_cluster_tls_certificates ? aws_secretsmanager_secret.cluster_tls[0].arn :
-    var.cluster_tls_secret_arn
+    var.cluster_tls_secret_arn != null ? var.cluster_tls_secret_arn : ""
   )
 
   # The task definition names the exact version of the module's secret. A
@@ -126,6 +130,13 @@ resource "tls_private_key" "cluster_ca" {
 
   algorithm   = "ECDSA"
   ecdsa_curve = "P384"
+
+  lifecycle {
+    precondition {
+      condition     = var.cluster_tls_secret_arn == null
+      error_message = "cluster_tls_secret_arn is set, but the module is also creating the cluster certificates. Set create_cluster_tls_certificates = false to use your own."
+    }
+  }
 }
 
 resource "tls_self_signed_cert" "cluster_ca" {

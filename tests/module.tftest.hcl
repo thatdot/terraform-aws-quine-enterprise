@@ -504,9 +504,10 @@ run "own_cluster_certificates_are_used_as_is" {
   command = plan
 
   variables {
-    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
-    cluster_target_size    = 3
-    cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf"
+    license_key_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_target_size             = 3
+    create_cluster_tls_certificates = false
+    cluster_tls_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf"
   }
 
   assert {
@@ -519,7 +520,7 @@ run "own_cluster_certificates_are_used_as_is" {
       length(aws_secretsmanager_secret.cluster_tls) == 0 &&
       length(aws_secretsmanager_secret_version.cluster_tls) == 0
     )
-    error_message = "With cluster_tls_secret_arn, the module should create no key material and no secret."
+    error_message = "With create_cluster_tls_certificates = false, the module should create no key material and no secret."
   }
 
   assert {
@@ -545,14 +546,27 @@ run "own_cluster_certificates_are_used_as_is" {
   }
 }
 
-run "own_cluster_certificates_need_cluster_tls" {
+run "cluster_tls_secret_arn_needs_create_cluster_tls_certificates_off" {
   command = plan
 
   variables {
     license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
     cluster_target_size    = 3
-    enable_cluster_tls     = false
     cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf"
+  }
+
+  expect_failures = [
+    tls_private_key.cluster_ca,
+  ]
+}
+
+run "own_cluster_certificates_are_required_when_the_module_creates_none" {
+  command = plan
+
+  variables {
+    license_key_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_target_size             = 3
+    create_cluster_tls_certificates = false
   }
 
   expect_failures = [
@@ -560,12 +574,43 @@ run "own_cluster_certificates_need_cluster_tls" {
   ]
 }
 
+run "cluster_secret_created_in_same_configuration" {
+  command = plan
+
+  module {
+    source = "./tests/fixtures/inline_cluster_secret"
+  }
+}
+
+run "own_cluster_certificates_are_ignored_without_cluster_tls" {
+  command = plan
+
+  variables {
+    license_key_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_target_size             = 3
+    enable_cluster_tls              = false
+    create_cluster_tls_certificates = false
+    cluster_tls_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf"
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.ecs_task_execution_secrets.policy).Statement[0].Resource == ["arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"]
+    error_message = "With enable_cluster_tls = false, the task should get no access to the cluster TLS secret."
+  }
+
+  assert {
+    condition     = !contains([for c in jsondecode(aws_ecs_task_definition.main.container_definitions) : c.name], "cluster-tls-init") && !strcontains(local.java_opts_value, "tls-tcp")
+    error_message = "With enable_cluster_tls = false, the cluster should run on plain tcp with no init container."
+  }
+}
+
 run "own_cluster_certificates_are_ignored_for_a_single_member" {
   command = plan
 
   variables {
-    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
-    cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf"
+    license_key_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    create_cluster_tls_certificates = false
+    cluster_tls_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf"
   }
 
   assert {
@@ -583,9 +628,10 @@ run "rejects_malformed_cluster_tls_secret_arn" {
   command = plan
 
   variables {
-    license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
-    cluster_target_size    = 3
-    cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf:key::"
+    license_key_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    cluster_target_size             = 3
+    create_cluster_tls_certificates = false
+    cluster_tls_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:own/cluster-tls-AbCdEf:key::"
   }
 
   expect_failures = [

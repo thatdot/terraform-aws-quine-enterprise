@@ -167,7 +167,7 @@ These settings lower the level:
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"` | Below CNSA 1.0 between clients and the load balancer: the policy also allows TLS 1.2, AES-128 and X25519. In return, clients that offer hybrid ML-KEM, which includes most browsers, get post-quantum key exchange |
 | `create_certificate = false`                            | The level of the certificate is that of the one you pass: CNSA 1.0 needs ECDSA P-384, or RSA 3072 or larger                                                                                                        |
-| `cluster_tls_secret_arn`                                | The level of the cluster certificates is that of the ones you supply: CNSA 1.0 needs an RSA node key of 3072 bits or more, a CA key that is ECDSA P-384 or RSA 3072 or larger, and SHA-384 signatures              |
+| `create_cluster_tls_certificates = false`               | The level of the cluster certificates is that of the ones you supply: CNSA 1.0 needs an RSA node key of 3072 bits or more, a CA key that is ECDSA P-384 or RSA 3072 or larger, and SHA-384 signatures              |
 | `enable_backend_tls = false`                            | Traffic from the load balancer to the container is not encrypted                                                                                                                                                   |
 | `enable_cluster_tls = false`                            | Traffic between cluster members is not encrypted                                                                                                                                                                   |
 | `enable_https = false`                                  | No hop to or from the load balancer is encrypted                                                                                                                                                                   |
@@ -316,7 +316,8 @@ With HTTPS on, traffic from the load balancer to the containers is HTTPS as well
 | ---------------------------------- | ------------------------------------------------------------------------ | -------- | ------- |
 | `cluster_target_size`              | Target number of cluster members (enables multi-member mode when > 1)    | `number` | `1`     |
 | `enable_cluster_tls`               | Encrypt traffic between cluster members with mutual TLS (multi-member mode only) | `bool` | `true` |
-| `cluster_tls_secret_arn`           | Secrets Manager secret with your own cluster certificates; see [With Your Own Cluster Certificates](#with-your-own-cluster-certificates) | `string` | `null` |
+| `create_cluster_tls_certificates`  | Create the cluster certificates. Set `false` to use your own | `bool` | `true` |
+| `cluster_tls_secret_arn`           | Existing Secrets Manager secret with your own cluster certificates. Requires `create_cluster_tls_certificates = false`; see [With Your Own Cluster Certificates](#with-your-own-cluster-certificates) | `string` | `null` |
 | `cluster_port`                     | Port for Pekko remoting (inter-node communication after cluster formation) | `number` | `25520` |
 | `cluster_management_port`          | Port for Pekko cluster bootstrap HTTP discovery (contact point probing)  | `number` | `7626`  |
 | `service_discovery_namespace_name` | Private DNS namespace name (defaults to `{project_name}.local`)          | `string` | `null`  |
@@ -590,17 +591,18 @@ To run without it, set `enable_cluster_tls = false`.
 
 #### With Your Own Cluster Certificates
 
-Set `cluster_tls_secret_arn` to a Secrets Manager secret that you manage:
+Set `create_cluster_tls_certificates = false`, and `cluster_tls_secret_arn` to a Secrets Manager secret that you manage:
 
 ```hcl
 module "quine_enterprise" {
   # ...
-  cluster_target_size    = 3
-  cluster_tls_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/cluster-tls-AbCdEf"
+  cluster_target_size             = 3
+  create_cluster_tls_certificates = false
+  cluster_tls_secret_arn          = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/cluster-tls-AbCdEf"
 }
 ```
 
-The module then creates no CA, certificate or secret of its own, so it puts no private key in the Terraform state. The execution role may read that one secret.
+The module then creates no CA, certificate or secret of its own, so it puts no private key in the Terraform state. Set the secret's value outside Terraform (as below) to keep it that way. The execution role may read that one secret.
 
 The secret's value is a JSON object with three keys, each a PEM string:
 
@@ -621,10 +623,10 @@ jq -n --rawfile key tls.key --rawfile cert tls.crt --rawfile ca ca.crt \
     --query ARN --output text
 ```
 
-- **ARN:** use the complete ARN, with the random suffix. It must be known when Terraform plans, so create the secret before you apply this module, not in the same configuration.
+- **ARN:** use the complete ARN, with the random suffix. The secret may be created in the same configuration as this module, but tasks cannot start until it has a value.
 - **KMS:** if a customer managed KMS key encrypts the secret, add the key's ARN to `secrets_kms_key_arns`. The key's policy must also let the execution role use it.
 - **Checks:** Terraform does not read the secret, so it cannot check the contents. If a key is missing from the JSON, the tasks do not start. If a certificate is wrong, the members cannot connect to each other.
-- **Combinations:** with `enable_cluster_tls = false`, the plan fails. With `cluster_target_size = 1` there is no cluster traffic, and the secret is not used.
+- **Combinations:** the plan fails if only one of the two inputs is set. Both are ignored when there is no cluster TLS: `enable_cluster_tls = false`, or `cluster_target_size = 1`.
 
 Rotation is your job. Terraform does not track the certificate's expiry or the secret's versions. Each task reads the secret's current version when it starts, and running tasks keep what they read.
 
@@ -651,9 +653,9 @@ Version 3.0 makes the secure settings the defaults. Review each row before you u
 | `ssl_policy` defaults to a CNSA 2.0 policy                     | Nothing if your clients support TLS 1.3 with AES-256 and either ML-KEM-1024 or P-384. Otherwise set `ssl_policy = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"`. |
 | `kms:Decrypt` is no longer granted on every key                | If a secret is encrypted with a customer managed KMS key, list the key in `secrets_kms_key_arns`. Secrets under the AWS managed keys need nothing.           |
 | `alb_url` reports `https://<domain_name>` when a domain is set | Update anything that parses this output.                                                                                                                     |
-| Traffic between cluster members is encrypted (`enable_cluster_tls = true`) | Plan for a short outage of a multi-member cluster: members with and without TLS cannot talk to each other, so stop the cluster (set the service's desired count to 0) before you apply. Run `terraform init -upgrade` for the new `tls` provider. To keep plain TCP, set `enable_cluster_tls = false`. To use your own certificates, set `cluster_tls_secret_arn`. |
+| Traffic between cluster members is encrypted (`enable_cluster_tls = true`) | Plan for a short outage of a multi-member cluster: members with and without TLS cannot talk to each other, so stop the cluster (set the service's desired count to 0) before you apply. Run `terraform init -upgrade` for the new `tls` provider. To keep plain TCP, set `enable_cluster_tls = false`. To use your own certificates, set `create_cluster_tls_certificates = false` and `cluster_tls_secret_arn`. |
 
-`create_certificate`, `enable_backend_tls`, `enable_cluster_tls` and `cluster_tls_secret_arn` are new in 3.0. `enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
+`create_certificate`, `enable_backend_tls`, `enable_cluster_tls`, `create_cluster_tls_certificates` and `cluster_tls_secret_arn` are new in 3.0. `enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
 
 ### From Direct Terraform to Module
 

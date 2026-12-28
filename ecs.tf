@@ -179,8 +179,8 @@ resource "aws_ecs_task_definition" "main" {
     }
 
     precondition {
-      condition     = var.enable_cluster_tls || var.cluster_tls_secret_arn == null
-      error_message = "cluster_tls_secret_arn is set, but enable_cluster_tls is false, so the certificates would not be used. Set enable_cluster_tls = true, or remove cluster_tls_secret_arn."
+      condition     = !local.cluster_tls_enabled || local.create_cluster_tls_certificates || var.cluster_tls_secret_arn != null
+      error_message = "create_cluster_tls_certificates is false, so cluster TLS needs your own certificates: set cluster_tls_secret_arn, or set enable_cluster_tls = false to leave cluster traffic unencrypted."
     }
   }
 }
