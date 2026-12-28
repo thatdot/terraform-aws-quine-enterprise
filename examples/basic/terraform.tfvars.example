@@ -22,7 +22,6 @@ license_key_secret_arn = ""                            # Required - ARN of the s
 domain_name    = "quine-enterprise.example.com"
 hosted_zone_id = "Z0123456789ABCDEFGHIJ"
 
-# Load balancer access (Required)
-# CIDR blocks allowed to reach the load balancer. This value opens it to the
-# internet; list your own ranges to restrict it.
+# Load Balancer Access (Required)
+# Opens the load balancer to the internet: narrow this to your own IPv4 ranges
 alb_ingress_cidr_blocks = ["0.0.0.0/0"]

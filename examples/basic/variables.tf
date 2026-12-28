@@ -58,6 +58,6 @@ variable "hosted_zone_id" {
 # -----------------------------------------------------------------------------
 
 variable "alb_ingress_cidr_blocks" {
-  description = "CIDR blocks allowed to reach the ALB. [\"0.0.0.0/0\"] opens it to the internet."
+  description = "IPv4 CIDR blocks allowed to reach the ALB. This is required and has no default: say who may connect. [\"0.0.0.0/0\"] opens the ALB to the internet."
   type        = list(string)
 }

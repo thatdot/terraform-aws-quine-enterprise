@@ -34,9 +34,8 @@ license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:q
 domain_name    = "quine-enterprise.example.com"
 hosted_zone_id = "Z0123456789ABCDEFGHIJ"
 
-# CIDR blocks allowed to reach the load balancer (required).
-# ["0.0.0.0/0"] opens it to the internet
-alb_ingress_cidr_blocks = ["203.0.113.0/24"]
+# Opens the load balancer to the internet: narrow this to your own IPv4 ranges
+alb_ingress_cidr_blocks = ["0.0.0.0/0"]
 ```
 
 To find your hosted zone ID:

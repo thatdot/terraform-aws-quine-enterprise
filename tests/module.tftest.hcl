@@ -201,6 +201,19 @@ run "rejects_malformed_alb_ingress" {
   ]
 }
 
+run "rejects_ipv6_alb_ingress" {
+  command = plan
+
+  variables {
+    license_key_secret_arn  = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
+    alb_ingress_cidr_blocks = ["203.0.113.0/24", "::/0"]
+  }
+
+  expect_failures = [
+    var.alb_ingress_cidr_blocks,
+  ]
+}
+
 run "rejects_malformed_kms_key_arns" {
   command = plan
 

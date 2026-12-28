@@ -356,13 +356,14 @@ variable "log_retention_days" {
 # -----------------------------------------------------------------------------
 
 variable "alb_ingress_cidr_blocks" {
-  description = "CIDR blocks allowed to reach the ALB. This is required and has no default: say who may connect. [\"0.0.0.0/0\"] opens the ALB to the internet."
+  description = "IPv4 CIDR blocks allowed to reach the ALB. This is required and has no default: say who may connect. [\"0.0.0.0/0\"] opens the ALB to the internet."
   type        = list(string)
   nullable    = false
 
+  # The security group rules take IPv4 only; cidrhost alone also accepts IPv6
   validation {
-    condition     = length(var.alb_ingress_cidr_blocks) > 0 && alltrue([for cidr in var.alb_ingress_cidr_blocks : can(cidrhost(cidr, 0))])
-    error_message = "alb_ingress_cidr_blocks must list at least one CIDR block, and every entry must be a valid one (e.g., 203.0.113.0/24)."
+    condition     = length(var.alb_ingress_cidr_blocks) > 0 && alltrue([for cidr in var.alb_ingress_cidr_blocks : can(cidrhost(cidr, 0)) && !strcontains(cidr, ":")])
+    error_message = "alb_ingress_cidr_blocks must list at least one CIDR block, and every entry must be a valid IPv4 one (e.g., 203.0.113.0/24). IPv6 is not supported."
   }
 }
 

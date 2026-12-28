@@ -59,7 +59,8 @@ module "quine_enterprise" {
   # License key, read from AWS Secrets Manager (see "License Key" below)
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
-  # Who may reach the load balancer: there is no default
+  # Required: who may reach the load balancer. This range is a placeholder: use
+  # your own, or ["0.0.0.0/0"] to open it to the internet
   alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   # HTTPS is on by default: the module issues a certificate for this domain
@@ -84,6 +85,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  # Required: who may reach the load balancer. This range is a placeholder: use
+  # your own, or ["0.0.0.0/0"] to open it to the internet
   alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   # Custom VPC
@@ -210,7 +213,7 @@ See the [examples](./examples/) directory for complete usage examples:
 | -------------- | ------------------------------------------------------------------------ | -------- |
 | `project_name` | Project name for resource naming (3-32 chars, alphanumeric with hyphens) | `string` |
 | `license_key_secret_arn` | ARN of the Secrets Manager secret (or SSM parameter) holding the license key. See [License Key](#license-key) | `string` |
-| `alb_ingress_cidr_blocks` | CIDR blocks allowed to reach the load balancer. No default: `["0.0.0.0/0"]` opens it to the internet | `list(string)` |
+| `alb_ingress_cidr_blocks` | IPv4 CIDR blocks allowed to reach the load balancer. No default: `["0.0.0.0/0"]` opens it to the internet | `list(string)` |
 
 ### Environment
 
@@ -341,7 +344,7 @@ KEYSTORE="$(base64 < web.p12)" jq -n '{keystore: env.KEYSTORE, password: env.KEY
 - **ARN and KMS:** use the complete ARN, with the random suffix. The execution role may read that one secret. If a customer managed KMS key encrypts it, add the key's ARN to `secrets_kms_key_arns`. The secret may be created in the same configuration as this module, but tasks cannot start until it has a value.
 - **Checks:** Terraform does not read the secret. If the file or its password is wrong, the init container fails and the task does not start.
 - **Still not authenticated:** the load balancer does not validate this certificate either, nor its expiry.
-- **Combinations:** the plan fails if only one of the two inputs is set. Both are ignored when there is no backend TLS: `enable_https = false`, or `enable_backend_tls = false`.
+- **Combinations:** the plan fails if only one of the two inputs is set. If the secret is created in the same configuration, its ARN is not known yet and the apply fails instead. Both are ignored when there is no backend TLS: `enable_https = false`, or `enable_backend_tls = false`.
 - **Rotation:** this is your job. Update the secret, then run `aws ecs update-service --cluster <cluster> --service <service> --force-new-deployment`. Each task reads the secret's current version when it starts.
 
 ### Logging
@@ -357,12 +360,6 @@ KEYSTORE="$(base64 < web.p12)" jq -n '{keystore: env.KEYSTORE, password: env.KEY
 | `additional_task_role_policy_arns`      | Additional IAM policies for task role                                                                                   | `list(string)` | `[]`            |
 | `additional_execution_role_policy_arns` | Additional IAM policies for execution role                                                                              | `list(string)` | `[]`            |
 | `secrets_kms_key_arns`                  | Customer managed KMS keys the execution role may decrypt secrets with. Secrets under the AWS managed keys need no entry | `list(string)` | `[]`            |
-
-`alb_ingress_cidr_blocks` is [required](#required). Three other defaults stay permissive, so that the module works without a network of your own:
-
-- `assign_public_ip = true`: with no network given, tasks run in the default VPC's subnets, which are public. They need a public IP to pull the image, read secrets and reach the license server.
-- `internal_alb = false`: `alb_ingress_cidr_blocks` decides who can connect. Set `true` to serve your private network only.
-- `enable_deletion_protection = false`: with it on, `terraform destroy` fails until you turn it off. Set `true` in production.
 
 ### Quine Enterprise Cluster
 
@@ -460,6 +457,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  # Required: who may reach the load balancer. This range is a placeholder: use
+  # your own, or ["0.0.0.0/0"] to open it to the internet
   alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
@@ -481,6 +480,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  # Required: who may reach the load balancer. This range is a placeholder: use
+  # your own, or ["0.0.0.0/0"] to open it to the internet
   alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
@@ -517,6 +518,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  # Required: who may reach the load balancer. This range is a placeholder: use
+  # your own, or ["0.0.0.0/0"] to open it to the internet
   alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
@@ -542,6 +545,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  # Required: who may reach the load balancer. This range is a placeholder: use
+  # your own, or ["0.0.0.0/0"] to open it to the internet
   alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   # Use an existing certificate. With hosted_zone_id also set, the module still
@@ -563,6 +568,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  # Required: who may reach the load balancer. This range is a placeholder: use
+  # your own, or ["0.0.0.0/0"] to open it to the internet
   alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
@@ -586,6 +593,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  # Required: who may reach the load balancer. This range is a placeholder: use
+  # your own, or ["0.0.0.0/0"] to open it to the internet
   alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
@@ -623,6 +632,8 @@ module "quine_enterprise" {
 
   license_key_secret_arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:quine-enterprise/license-key-AbCdEf"
 
+  # Required: who may reach the load balancer. This range is a placeholder: use
+  # your own, or ["0.0.0.0/0"] to open it to the internet
   alb_ingress_cidr_blocks = ["203.0.113.0/24"]
 
   domain_name    = "quine-enterprise.example.com"
@@ -694,7 +705,7 @@ jq -n --rawfile key tls.key --rawfile cert tls.crt --rawfile ca ca.crt \
 - **ARN:** use the complete ARN, with the random suffix. The secret may be created in the same configuration as this module, but tasks cannot start until it has a value.
 - **KMS:** if a customer managed KMS key encrypts the secret, add the key's ARN to `secrets_kms_key_arns`. The key's policy must also let the execution role use it.
 - **Checks:** Terraform does not read the secret, so it cannot check the contents. If a key is missing from the JSON, the tasks do not start. If a certificate is wrong, the members cannot connect to each other.
-- **Combinations:** the plan fails if only one of the two inputs is set. Both are ignored when there is no cluster TLS: `enable_cluster_tls = false`, or `cluster_target_size = 1`.
+- **Combinations:** the plan fails if only one of the two inputs is set. If the secret is created in the same configuration, its ARN is not known yet and the apply fails instead. Both are ignored when there is no cluster TLS: `enable_cluster_tls = false`, or `cluster_target_size = 1`.
 
 Rotation is your job. Terraform does not track the certificate's expiry or the secret's versions. Each task reads the secret's current version when it starts, and running tasks keep what they read.
 
@@ -714,7 +725,7 @@ Version 3.0 makes the secure settings the defaults. Review each row before you u
 
 | Change                                                         | What you must do                                                                                                                                             |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `alb_ingress_cidr_blocks` has no default                       | Set it to the CIDR blocks that may reach the load balancer. `["0.0.0.0/0"]` keeps the 2.x behaviour, open to the internet.                                 |
+| `alb_ingress_cidr_blocks` has no default                       | Set it to the IPv4 CIDR blocks that may reach the load balancer. `["0.0.0.0/0"]` keeps the 2.x behaviour, open to the internet.                            |
 | HTTPS is on by default (`enable_https = true`)                 | Set `domain_name` and `hosted_zone_id`, or `create_certificate = false` and `certificate_arn`. To keep plain HTTP, set `enable_https = false`.                                                |
 | The module issues the certificate and DNS record               | If you created them yourself, either keep passing `certificate_arn` and add `create_certificate = false`, or remove yours and let the module create them.                                         |
 | Traffic from the load balancer to the containers is encrypted (`enable_backend_tls = true`) | Usually nothing. The target group is replaced by an HTTPS one and the service redeploys. If `health_check_path` is not the liveness or readiness endpoint, or a port you use is 8081, change it or set `enable_backend_tls = false`. To use your own certificate, set `create_backend_tls_certificate = false` and `backend_tls_secret_arn`. |
@@ -724,7 +735,13 @@ Version 3.0 makes the secure settings the defaults. Review each row before you u
 | `alb_url` reports `https://<domain_name>` when a domain is set | Update anything that parses this output.                                                                                                                     |
 | Traffic between cluster members is encrypted (`enable_cluster_tls = true`) | Plan for a short outage of a multi-member cluster: members with and without TLS cannot talk to each other, so stop the cluster (set the service's desired count to 0) before you apply. Run `terraform init -upgrade` for the new `tls` provider. To keep plain TCP, set `enable_cluster_tls = false`. To use your own certificates, set `create_cluster_tls_certificates = false` and `cluster_tls_secret_arn`. |
 
-`create_certificate`, `enable_backend_tls`, `create_backend_tls_certificate`, `backend_tls_secret_arn`, `enable_cluster_tls`, `create_cluster_tls_certificates` and `cluster_tls_secret_arn` are new in 3.0. `enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings.
+`domain_name`, `hosted_zone_id`, `create_certificate`, `enable_backend_tls`, `create_backend_tls_certificate`, `backend_tls_secret_arn`, `enable_cluster_tls`, `create_cluster_tls_certificates` and `cluster_tls_secret_arn` are new in 3.0. `alb_ingress_cidr_blocks`, `enable_https`, `certificate_arn`, `ssl_policy` and `secrets_kms_key_arns` all exist in 2.1, where `alb_ingress_cidr_blocks` defaults to `["0.0.0.0/0"]`. Set them explicitly there first, and the upgrade to 3.0 changes nothing for those settings, except that `certificate_arn` also needs `create_certificate = false`.
+
+Three defaults stay as they were, so that a deployment into the default VPC works and can be removed:
+
+- `assign_public_ip = true`: with no network given, the module uses the default VPC's subnets, which are normally public. Tasks there need a public IP to pull the image and reach the license server. Set `false` for private subnets with a NAT gateway.
+- `internal_alb = false`: an internal load balancer is reachable only from inside the VPC or a network connected to it. `alb_ingress_cidr_blocks` limits who can connect.
+- `enable_deletion_protection = false`: deletion protection blocks `terraform destroy`. Set `true` in production.
 
 ### From Direct Terraform to Module
 
