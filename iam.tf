@@ -57,33 +57,38 @@ resource "aws_iam_role_policy" "ecs_task_execution_secrets" {
   name = "${var.project_name}-ecs-execution-secrets"
   role = aws_iam_role.ecs_task_execution_role.id
 
+  # kms:Decrypt is granted only for the keys in secrets_kms_key_arns, and only
+  # through Secrets Manager and SSM. Secrets under the AWS managed keys need no
+  # grant here.
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "secretsmanager:GetSecretValue",
-          "ssm:GetParameters"
-        ]
-        Resource = local.container_secret_arns
-      },
-      {
-        # Any key by default, limited to use through Secrets Manager and SSM.
-        # Set secrets_kms_key_arns to limit it to specific keys.
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt"]
-        Resource = length(var.secrets_kms_key_arns) > 0 ? var.secrets_kms_key_arns : ["*"]
-        Condition = {
-          StringEquals = {
-            "kms:ViaService" = [
-              "secretsmanager.${local.aws_region}.amazonaws.com",
-              "ssm.${local.aws_region}.amazonaws.com"
-            ]
+    Statement = concat(
+      [
+        {
+          Effect = "Allow"
+          Action = [
+            "secretsmanager:GetSecretValue",
+            "ssm:GetParameters"
+          ]
+          Resource = local.container_secret_arns
+        }
+      ],
+      length(var.secrets_kms_key_arns) == 0 ? [] : [
+        {
+          Effect   = "Allow"
+          Action   = ["kms:Decrypt"]
+          Resource = var.secrets_kms_key_arns
+          Condition = {
+            StringEquals = {
+              "kms:ViaService" = [
+                "secretsmanager.${local.aws_region}.amazonaws.com",
+                "ssm.${local.aws_region}.amazonaws.com"
+              ]
+            }
           }
         }
-      }
-    ]
+      ]
+    )
   })
 }
 

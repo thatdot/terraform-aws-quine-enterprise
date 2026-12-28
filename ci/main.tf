@@ -38,6 +38,12 @@ module "quine_enterprise" {
 
   license_key_secret_arn = var.license_key_secret_arn
   java_opts              = var.java_opts
+
+  # The CI runners have no fixed address range
+  alb_ingress_cidr_blocks = ["0.0.0.0/0"]
+
+  # CI has no domain or hosted zone to issue a certificate for
+  enable_https = false
 }
 
 output "alb_url" {
